@@ -217,3 +217,11 @@
     }
   }
 })();
+
+document.querySelector(".analytics-targets")?.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch") return;
+  const day = event.target.closest(".analytics-day");
+  const selected = event.currentTarget.querySelector(".is-selected");
+  selected?.classList.remove("is-selected");
+  if (day !== selected) day?.classList.add("is-selected");
+});

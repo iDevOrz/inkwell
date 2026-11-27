@@ -1,0 +1,94 @@
+{% extends "admin/base.html" %}
+{% block title %}访问统计{% endblock %}
+{% block heading %}访问统计{% endblock %}
+{% block content %}
+<div class="analytics">
+  <section class="analytics-card">
+    <header class="analytics-header">
+      <div>
+        <h1>文章浏览量</h1>
+        <p class="analytics-total">{{ total }}</p>
+        {% if let Some(rate) = change %}
+          <p class="analytics-muted">较上一周期 {{ rate }}</p>
+        {% endif %}
+      </div>
+      <nav class="analytics-period" aria-label="统计周期">
+        {% for period in [7, 30, 90] %}
+          <a href="/admin/analytics?days={{ period }}{% if let Some(id) = article %}&amp;article={{ id }}{% endif %}" {% if days == *period %}aria-current="true"{% endif %}>近 {{ period }} 天</a>
+        {% endfor %}
+      </nav>
+    </header>
+    {% if article.is_some() %}
+      <p class="analytics-filter">{{ article_title }} <a href="/admin/analytics?days={{ days }}">清除筛选</a></p>
+    {% endif %}
+    {% if total == 0 %}
+      <p class="analytics-empty">这个周期暂无浏览记录。</p>
+    {% else %}
+      <div class="analytics-graph">
+        <div class="analytics-axis" aria-hidden="true">
+          <span>{{ ceiling }}</span><span>{{ ceiling / 2 }}</span><span>0</span>
+        </div>
+        <div class="analytics-plot">
+          <svg viewBox="0 0 900 220" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="analytics-fill" x2="0" y2="1">
+                <stop stop-color="currentColor" stop-opacity=".24"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+              </linearGradient>
+            </defs>
+            <path class="analytics-grid" d="M0 1H900 M0 110H900 M0 219H900"/>
+            <polygon points="{{ area }}" fill="url(#analytics-fill)"/>
+            <polyline points="{{ points }}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+          </svg>
+          <div class="analytics-targets" aria-hidden="true">
+            {% for day in chart %}
+              <div class="analytics-day"><span>{{ day.label }} · {{ day.views }} 次</span></div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="analytics-dates" aria-hidden="true">
+          {% for day in chart %}
+            {% if loop.first || loop.last %}<span>{{ day.label }}</span>{% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      <details class="analytics-data">
+        <summary>查看每日数据</summary>
+        <table>
+          <thead><tr><th scope="col">日期</th><th scope="col">浏览量</th></tr></thead>
+          <tbody>{% for day in chart %}<tr><td>{{ day.label }}</td><td>{{ day.views }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    {% endif %}
+  </section>
+
+  <div class="analytics-ranks">
+    <section class="analytics-card">
+      <h2>热门文章</h2>
+      {% if articles.is_empty() %}<p class="analytics-muted">暂无记录</p>{% endif %}
+      <ul>
+        {% for row in articles %}
+          <li>
+            <a href="/admin/analytics?days={{ days }}&amp;article={{ row.id }}" {% if article.as_ref() == Some(row.id) %}aria-current="true"{% endif %}>{{ row.title }}</a>
+            <span>{{ row.views }}</span>
+            <progress aria-hidden="true" value="{{ row.views }}" max="{{ article_peak }}"></progress>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="analytics-card">
+      <h2>访问来源</h2>
+      {% if sources.is_empty() %}<p class="analytics-muted">暂无记录</p>{% endif %}
+      <ul>
+        {% for row in sources %}
+          <li>
+            <span>{% if row.source.is_empty() %}直接或站内访问{% else %}{{ row.source }}{% endif %}</span>
+            <span>{{ row.views }}</span>
+            <progress aria-hidden="true" value="{{ row.views }}" max="{{ source_peak }}"></progress>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

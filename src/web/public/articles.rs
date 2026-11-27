@@ -1,6 +1,27 @@
 //! Single post and page views.
 
 use super::*;
+use axum::http::{Method, header::REFERER};
+use url::Url;
+
+fn source_domain(headers: &HeaderMap, site_url: &str) -> String {
+    let Some(source) = headers
+        .get(REFERER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Url::parse(value).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+    else {
+        return String::new();
+    };
+
+    let site = Url::parse(site_url).ok();
+    let site_host = site.as_ref().and_then(Url::host_str);
+    source
+        .host_str()
+        .filter(|host| Some(*host) != site_host && host.len() <= 253)
+        .unwrap_or_default()
+        .to_string()
+}
 
 /// Drafts and private content are visible only to back-office roles.
 pub(super) fn can_view(content: &Content, session: Option<&AuthSession>) -> bool {
@@ -12,6 +33,8 @@ pub async fn post(
     OptionalUser(session): OptionalUser,
     Path(slug): Path<String>,
     Query(query): Query<ListQuery>,
+    method: Method,
+    headers: HeaderMap,
 ) -> AppResult<Response> {
     let (notice, error) = query_messages(&query);
     let Some(content_row) = content::get_by_slug(&state.db, &slug).await? else {
@@ -78,7 +101,24 @@ pub async fn post(
         prev,
         next,
     };
-    Ok(render(template)?.into_response())
+    let response = render(template)?.into_response();
+    if method == Method::GET
+        && content_row.is_public()
+        && !session
+            .as_ref()
+            .is_some_and(AuthSession::can_manage_content)
+    {
+        let day = chrono::Utc::now()
+            .with_timezone(&site.timezone())
+            .date_naive();
+        let source = source_domain(&headers, &site.site_url);
+        if let Err(error) =
+            crate::repo::analytics::record(&state.db, day, content_row.id, &source).await
+        {
+            tracing::warn!(%error, "article view aggregation failed");
+        }
+    }
+    Ok(response)
 }
 
 pub async fn page(

@@ -7,7 +7,7 @@
   <title>{% block title %}后台{% endblock %} · {{ ctx.site.title }}</title>
   <script src="/static/theme-init.js?v=1"></script>
   <link rel="stylesheet" href="/static/theme.css?v=1">
-  <link rel="stylesheet" href="/static/admin.css?v=22">
+  <link rel="stylesheet" href="/static/admin.css?v=23">
   {% block head %}{% endblock %}
 </head>
 <body class="admin">
@@ -18,6 +18,7 @@
     </a>
     <nav class="sidebar-nav">
       <a class="{% if ctx.active == "dashboard" %}active{% endif %}" href="/admin">仪表盘</a>
+      <a class="{% if ctx.active == "analytics" %}active{% endif %}" href="/admin/analytics">访问统计</a>
       <a class="{% if ctx.active == "posts" %}active{% endif %}" href="/admin/posts">文章</a>
       <a class="{% if ctx.active == "pages" %}active{% endif %}" href="/admin/pages">页面</a>
       <a class="{% if ctx.active == "notes" %}active{% endif %}" href="/admin/notes">笔记</a>
@@ -53,6 +54,6 @@
       {% block content %}{% endblock %}
     </div>
   </main>
-  <script src="/static/app.js?v=7" defer></script>
+  <script src="/static/app.js?v=8" defer></script>
 </body>
 </html>

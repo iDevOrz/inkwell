@@ -45,6 +45,7 @@ use super::views::{
 };
 use similar::{ChangeTag, TextDiff};
 
+mod analytics;
 mod annotations;
 mod comments;
 mod contents;
@@ -74,6 +75,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/login", get(login_page).post(login_submit))
         .route("/admin/logout", post(logout))
         .route("/admin", get(dashboard))
+        .route("/admin/analytics", get(analytics::analytics_page))
         .route("/admin/profile", get(profile_page).post(profile_submit))
         .route("/admin/password", get(password_page).post(password_submit))
         .route("/admin/review", get(review_page))

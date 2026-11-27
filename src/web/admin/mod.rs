@@ -57,6 +57,7 @@ mod session;
 mod site_settings;
 mod terms;
 mod tokens;
+mod users;
 
 use annotations::*;
 use comments::*;
@@ -76,6 +77,9 @@ pub fn router() -> Router<AppState> {
         .route("/admin/logout", post(logout))
         .route("/admin", get(dashboard))
         .route("/admin/analytics", get(analytics::analytics_page))
+        .route("/admin/users", get(users::users_page).post(users::user_create))
+        .route("/admin/users/{id}", post(users::user_update))
+        .route("/admin/users/{id}/{action}", post(users::user_action))
         .route("/admin/profile", get(profile_page).post(profile_submit))
         .route("/admin/password", get(password_page).post(password_submit))
         .route("/admin/review", get(review_page))

@@ -225,3 +225,30 @@ document.querySelector(".analytics-targets")?.addEventListener("pointerdown", (e
   selected?.classList.remove("is-selected");
   if (day !== selected) day?.classList.add("is-selected");
 });
+
+(() => {
+  const toggle = document.querySelector(".sidebar-toggle");
+  if (!toggle) return;
+  const key = "inkwell-admin-sidebar-compact";
+  const apply = (compact) => {
+    document.body.classList.toggle("sidebar-compact", compact);
+    toggle.setAttribute("aria-pressed", String(compact));
+    toggle.title = compact ? "展开侧栏" : "收窄侧栏";
+  };
+
+  try {
+    apply(localStorage.getItem(key) === "true");
+  } catch {
+    apply(false);
+  }
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    const compact = !document.body.classList.contains("sidebar-compact");
+    apply(compact);
+    try {
+      localStorage.setItem(key, String(compact));
+    } catch {
+      // The current page still works with storage disabled.
+    }
+  });
+})();

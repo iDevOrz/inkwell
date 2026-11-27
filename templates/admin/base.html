@@ -1,3 +1,10 @@
+{% macro sidebar_link(key, url, label, icon) %}
+  <a class="{% if ctx.active == key %}active{% endif %}" href="{{ url }}" aria-label="{{ label }}" title="{{ label }}" {% if ctx.active == key %}aria-current="page"{% endif %}>
+    <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icon }}"/></svg>
+    <span class="sidebar-label">{{ label }}</span>
+  </a>
+{% endmacro %}
+
 <!doctype html>
 <html lang="zh-CN">
 <head>
@@ -7,37 +14,43 @@
   <title>{% block title %}后台{% endblock %} · {{ ctx.site.title }}</title>
   <script src="/static/theme-init.js?v=1"></script>
   <link rel="stylesheet" href="/static/theme.css?v=1">
-  <link rel="stylesheet" href="/static/admin.css?v=23">
+  <link rel="stylesheet" href="/static/admin.css?v=24">
   {% block head %}{% endblock %}
 </head>
 <body class="admin">
   <aside class="sidebar">
-    <a class="sidebar-brand" href="/admin">
+    <a class="sidebar-brand" href="/admin" aria-label="{{ ctx.site.title }}" title="{{ ctx.site.title }}">
       <span class="brand-mark">T</span>
-      <span>{{ ctx.site.title }}</span>
+      <span class="sidebar-label">{{ ctx.site.title }}</span>
     </a>
-    <nav class="sidebar-nav">
-      <a class="{% if ctx.active == "dashboard" %}active{% endif %}" href="/admin">仪表盘</a>
-      <a class="{% if ctx.active == "analytics" %}active{% endif %}" href="/admin/analytics">访问统计</a>
-      <a class="{% if ctx.active == "posts" %}active{% endif %}" href="/admin/posts">文章</a>
-      <a class="{% if ctx.active == "pages" %}active{% endif %}" href="/admin/pages">页面</a>
-      <a class="{% if ctx.active == "notes" %}active{% endif %}" href="/admin/notes">笔记</a>
-      <a class="{% if ctx.active == "review" %}active{% endif %}" href="/admin/review">Review</a>
-      <a class="{% if ctx.active == "annotations" %}active{% endif %}" href="/admin/annotations">批注</a>
-      <a class="{% if ctx.active == "comments" %}active{% endif %}" href="/admin/comments">评论</a>
-      <a class="{% if ctx.active == "terms" %}active{% endif %}" href="/admin/terms">分类与标签</a>
-      <a class="{% if ctx.active == "media" %}active{% endif %}" href="/admin/media">媒体</a>
-      <a class="{% if ctx.active == "tokens" %}active{% endif %}" href="/admin/tokens">MCP Token</a>
-      {% if ctx.user.role == "admin" %}<a class="{% if ctx.active == "users" %}active{% endif %}" href="/admin/users">用户</a>{% endif %}
-      {% if ctx.user.role == "admin" %}<a class="{% if ctx.active == "backup" %}active{% endif %}" href="/admin/backup">备份与恢复</a>{% endif %}
-      <a class="{% if ctx.active == "settings" %}active{% endif %}" href="/admin/settings">设置</a>
+    <nav id="admin-navigation" class="sidebar-nav" aria-label="后台导航">
+      {% call sidebar_link("dashboard", "/admin", "仪表盘", "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z") %}{% endcall %}
+      {% call sidebar_link("analytics", "/admin/analytics", "访问统计", "M3 3v18h18 M8 16v-4 M13 16V8 M18 16V5") %}{% endcall %}
+      {% call sidebar_link("posts", "/admin/posts", "文章", "M5 3h14v18H5z M8 7h8 M8 11h8 M8 15h5") %}{% endcall %}
+      {% call sidebar_link("pages", "/admin/pages", "页面", "M6 3h8l4 4v14H6z M14 3v5h4") %}{% endcall %}
+      {% call sidebar_link("notes", "/admin/notes", "笔记", "M6 4h12v16H6z M9 8h6 M9 12h6 M9 16h3 M3 7h3 M3 12h3 M3 17h3") %}{% endcall %}
+      {% call sidebar_link("review", "/admin/review", "Review", "M5 5h14v14H5z M8 12l3 3 5-6") %}{% endcall %}
+      {% call sidebar_link("annotations", "/admin/annotations", "批注", "M4 5h16v12H9l-5 4z M8 9h8 M8 13h5") %}{% endcall %}
+      {% call sidebar_link("comments", "/admin/comments", "评论", "M8 16l-4 4V4h16v12z M8 8h8 M8 12h8") %}{% endcall %}
+      {% call sidebar_link("terms", "/admin/terms", "分类与标签", "M3 4h8l9 9-7 7-10-9z M7 8h.01") %}{% endcall %}
+      {% call sidebar_link("media", "/admin/media", "媒体", "M3 4h18v16H3z M3 17l5-6 4 5 3-3 6 5 M16 8h.01") %}{% endcall %}
+      {% call sidebar_link("tokens", "/admin/tokens", "MCP Token", "M14 3a6 6 0 1 1-4 10L5 18H3v3h4l5-6 M16 8h.01") %}{% endcall %}
+      {% if ctx.user.role == "admin" %}{% call sidebar_link("users", "/admin/users", "用户", "M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2 M13 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0 M17 4a3.5 3.5 0 0 1 0 7 M21 20v-2a4 4 0 0 0-3-4") %}{% endcall %}{% endif %}
+      {% if ctx.user.role == "admin" %}{% call sidebar_link("backup", "/admin/backup", "备份与恢复", "M4 6h16v4H4z M5 10v10h14V10 M10 14h4") %}{% endcall %}{% endif %}
+      {% call sidebar_link("settings", "/admin/settings", "设置", "M4 7h16 M4 17h16 M8 4v6 M16 14v6") %}{% endcall %}
     </nav>
     <div class="sidebar-footer">
-      <a href="/" target="_blank" rel="noopener">查看站点 ↗</a>
-      <a href="/admin/profile">个人设置</a>
+      <a href="/" target="_blank" rel="noopener" title="查看站点" aria-label="查看站点">
+        <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M13 5h6v6m0-6-9 9m7-1v6H5V7h6"/></svg><span class="sidebar-label">查看站点 ↗</span>
+      </a>
+      <a href="/admin/profile" title="个人设置" aria-label="个人设置">
+        <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg><span class="sidebar-label">个人设置</span>
+      </a>
       <form method="post" action="/admin/logout">
         <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
-        <button class="link-button" type="submit">退出登录</button>
+        <button class="link-button" type="submit" title="退出登录" aria-label="退出登录">
+          <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M10 4H4v16h6 M9 12h11m-4-4 4 4-4 4"/></svg><span class="sidebar-label">退出登录</span>
+        </button>
       </form>
       <span class="sidebar-user">{{ ctx.user.display_name }}</span>
     </div>
@@ -45,7 +58,12 @@
 
   <main class="admin-main">
     <header class="admin-topbar">
-      <div class="admin-topbar-title">{% block heading %}后台{% endblock %}</div>
+      <div class="admin-topbar-title">
+        <button class="sidebar-toggle" type="button" aria-controls="admin-navigation" aria-pressed="false" aria-label="切换侧栏窄模式" title="收窄侧栏" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v14H3z M9 5v14"/><path class="sidebar-toggle-arrow" d="m16 9-3 3 3 3"/></svg>
+        </button>
+        <span>{% block heading %}后台{% endblock %}</span>
+      </div>
       <div class="admin-topbar-actions">
         {% include "partials/theme-toggle.html" %}
         {% block top_actions %}{% endblock %}
@@ -56,6 +74,6 @@
       {% block content %}{% endblock %}
     </div>
   </main>
-  <script src="/static/app.js?v=8" defer></script>
+  <script src="/static/app.js?v=9" defer></script>
 </body>
 </html>

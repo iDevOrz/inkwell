@@ -29,6 +29,7 @@
       <a class="{% if ctx.active == "media" %}active{% endif %}" href="/admin/media">媒体</a>
       <a class="{% if ctx.active == "tokens" %}active{% endif %}" href="/admin/tokens">MCP Token</a>
       {% if ctx.user.role == "admin" %}<a class="{% if ctx.active == "users" %}active{% endif %}" href="/admin/users">用户</a>{% endif %}
+      {% if ctx.user.role == "admin" %}<a class="{% if ctx.active == "backup" %}active{% endif %}" href="/admin/backup">备份与恢复</a>{% endif %}
       <a class="{% if ctx.active == "settings" %}active{% endif %}" href="/admin/settings">设置</a>
     </nav>
     <div class="sidebar-footer">

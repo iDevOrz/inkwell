@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use inkwell::{app, config::Config, db, health, mcp};
+use inkwell::{app, backup, config::Config, db, health, mcp};
 use std::net::SocketAddr;
 use tracing_subscriber::EnvFilter;
 
@@ -15,9 +15,8 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
 
-    let command = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "serve".to_string());
+    let mut args = std::env::args().skip(1);
+    let command = args.next().unwrap_or_else(|| "serve".to_string());
     let config = Config::from_env()?;
 
     match command.as_str() {
@@ -25,6 +24,33 @@ async fn main() -> Result<()> {
         "mcp" => {
             let state = app::build_state(config).await?;
             mcp::run_stdio(state).await
+        }
+        "backup" => {
+            let destination = args
+                .next()
+                .context("usage: inkwell backup <new-directory>")?;
+            anyhow::ensure!(
+                args.next().is_none(),
+                "usage: inkwell backup <new-directory>"
+            );
+            backup::create(&config, destination.as_ref()).await?;
+            println!("Verified backup created at {destination}");
+            Ok(())
+        }
+        "restore" => {
+            let source = args
+                .next()
+                .context("usage: inkwell restore <backup-directory> <new-directory>")?;
+            let destination = args
+                .next()
+                .context("usage: inkwell restore <backup-directory> <new-directory>")?;
+            anyhow::ensure!(
+                args.next().is_none(),
+                "usage: inkwell restore <backup-directory> <new-directory>"
+            );
+            backup::restore(source.as_ref(), destination.as_ref()).await?;
+            println!("Verified site restored to {destination}");
+            Ok(())
         }
         "healthcheck" => health::probe(config.bind_addr),
         "migrate" => {
@@ -71,6 +97,8 @@ fn print_help() {
            inkwell serve        Start the web server (default)\n\
            inkwell mcp          Start the MCP server over stdio\n\
            inkwell migrate      Create/upgrade the database and exit\n\
+           inkwell backup <new-directory>  Copy the database and uploads while the service is stopped\n\
+           inkwell restore <backup-directory> <new-directory>  Validate and restore into a new location\n\
            inkwell healthcheck  Exit 0 if the server at BIND_ADDR answers /healthz\n\
          \n\
          Environment:\n\

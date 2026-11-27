@@ -142,3 +142,18 @@ pub(super) async fn settings_error(
     })?
     .into_response())
 }
+
+#[derive(askama::Template)]
+#[template(path = "admin/backup.html")]
+struct BackupTemplate {
+    ctx: AdminCtx,
+}
+
+pub(super) async fn backup_page(
+    State(state): State<AppState>,
+    AdminSession(session): AdminSession,
+) -> AppResult<Response> {
+    session.require_admin()?;
+    let ctx = admin_ctx(&state, &session, "backup", None, None).await?;
+    Ok(render(BackupTemplate { ctx })?.into_response())
+}

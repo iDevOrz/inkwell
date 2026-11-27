@@ -93,6 +93,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/terms", get(terms_page).post(term_create))
         .route("/admin/terms/{id}", post(term_update))
         .route("/admin/terms/{id}/delete", post(term_delete))
+        .route("/admin/backup", get(backup_page))
         .route("/admin/settings", get(settings_page).post(settings_submit))
         .route(
             "/admin/media",

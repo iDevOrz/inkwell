@@ -36,7 +36,7 @@ pub async fn insert(pool: &SqlitePool, input: NewMedia) -> AppResult<i64> {
 pub async fn list(pool: &SqlitePool, limit: i64) -> AppResult<Vec<Media>> {
     Ok(sqlx::query_as::<_, Media>(
         "SELECT id, storage_key, original_name, mime, size, width, height, uploader_id, created_at \
-         FROM media ORDER BY created_at DESC LIMIT ?",
+         FROM media ORDER BY created_at DESC, id DESC LIMIT ?",
     )
     .bind(limit.clamp(1, 500))
     .fetch_all(pool)
@@ -74,4 +74,37 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> AppResult<()> {
         .execute(pool)
         .await?;
     Ok(())
+}
+
+#[derive(sqlx::FromRow, Debug, Clone, serde::Serialize)]
+pub struct MediaReference {
+    pub media_id: i64,
+    pub content_id: i64,
+    pub title: String,
+    pub kind: String,
+}
+
+impl MediaReference {
+    pub fn url(&self) -> String {
+        format!(
+            "/admin/{}/{}/edit",
+            crate::models::kind_to_path(&self.kind),
+            self.content_id
+        )
+    }
+}
+
+pub async fn references(pool: &SqlitePool, limit: i64) -> AppResult<Vec<MediaReference>> {
+    Ok(sqlx::query_as(
+        "WITH recent AS (
+             SELECT id, storage_key FROM media ORDER BY created_at DESC, id DESC LIMIT ?
+         )
+         SELECT m.id AS media_id, c.id AS content_id, c.title, c.kind
+         FROM recent m JOIN contents c
+           ON instr(c.body, '/media/' || m.storage_key) > 0
+         WHERE c.deleted_at IS NULL ORDER BY c.updated_at DESC, c.id DESC",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?)
 }

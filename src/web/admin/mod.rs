@@ -98,6 +98,7 @@ pub fn router() -> Router<AppState> {
                     crate::config::MAX_UPLOAD_REQUEST_BYTES,
                 )),
         )
+        .route("/admin/media/bulk-delete", post(media_bulk_delete))
         .route("/admin/media/{id}/delete", post(media_delete))
         .route("/admin/tokens", get(tokens_page).post(token_create))
         .route("/admin/tokens/{id}/revoke", post(token_revoke))

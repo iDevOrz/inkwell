@@ -422,6 +422,7 @@ pub struct MediaView {
     pub size_label: String,
     pub url: String,
     pub created_label: String,
+    pub references: Vec<crate::repo::media::MediaReference>,
 }
 
 impl MediaView {
@@ -433,6 +434,7 @@ impl MediaView {
             size_label: crate::util::format_bytes(media.size),
             url: format!("/media/{}", media.storage_key),
             created_label: crate::util::format_datetime(media.created_at, timezone_offset),
+            references: Vec::new(),
         }
     }
 }

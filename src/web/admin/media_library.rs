@@ -24,10 +24,21 @@ pub(super) async fn media_response(
 ) -> AppResult<Response> {
     let ctx = admin_ctx(state, session, "media", notice, error.clone()).await?;
     let site = ctx.site.clone();
+    let mut references = HashMap::<i64, Vec<_>>::new();
+    for reference in media::references(&state.db, 200).await? {
+        references
+            .entry(reference.media_id)
+            .or_default()
+            .push(reference);
+    }
     let media = media::list(&state.db, 200)
         .await?
         .iter()
-        .map(|item| MediaView::from_media(item, site.timezone_offset))
+        .map(|item| {
+            let mut view = MediaView::from_media(item, site.timezone_offset);
+            view.references = references.remove(&item.id).unwrap_or_default();
+            view
+        })
         .collect();
     Ok(render(MediaTemplate { ctx, media, error })?.into_response())
 }
@@ -311,12 +322,68 @@ pub(super) async fn media_delete(
     Form(form): Form<ActionForm>,
 ) -> AppResult<Response> {
     verify_csrf(&session, form.csrf.as_deref().unwrap_or(""))?;
+    delete_upload(&state, id).await?;
+    Ok(Redirect::to("/admin/media?notice=deleted").into_response())
+}
+
+pub(super) async fn media_bulk_delete(
+    State(state): State<AppState>,
+    AdminSession(session): AdminSession,
+    axum::extract::RawForm(body): axum::extract::RawForm,
+) -> AppResult<Response> {
+    let mut csrf = None;
+    let mut ids = HashSet::new();
+    for (key, value) in url::form_urlencoded::parse(&body) {
+        match key.as_ref() {
+            "_csrf" => csrf = Some(value),
+            "id" => {
+                ids.insert(
+                    value
+                        .parse::<i64>()
+                        .ok()
+                        .filter(|id| *id > 0)
+                        .ok_or_else(|| AppError::bad_request("附件编号无效"))?,
+                );
+            }
+            _ => {}
+        }
+    }
+    verify_csrf(&session, csrf.as_deref().unwrap_or(""))?;
+    if ids.is_empty() || ids.len() > 200 {
+        return Err(AppError::bad_request("请选择 1 至 200 个附件"));
+    }
+    let mut failed = 0;
+    let mut deleted = 0;
+    for id in ids {
+        match delete_upload(&state, id).await {
+            Ok(true) => deleted += 1,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, media_id = id, "bulk media deletion failed");
+                failed += 1;
+            }
+        }
+    }
+    if failed > 0 {
+        return media_response(
+            &state,
+            &session,
+            Some(format!("已删除 {deleted} 个附件")),
+            Some(format!("{failed} 个附件删除失败，请重试")),
+        )
+        .await;
+    }
+    Ok(Redirect::to("/admin/media?notice=deleted").into_response())
+}
+
+async fn delete_upload(state: &AppState, id: i64) -> AppResult<bool> {
     if let Some(item) = media::get(&state.db, id).await? {
         if let Err(error) = state.storage.delete(&item.storage_key).await {
             tracing::error!(error = ?error, media_id = id, "delete upload file failed");
             return Err(AppError::internal("文件删除失败，媒体记录已保留，请重试"));
         }
         media::delete(&state.db, id).await?;
+        return Ok(true);
     }
-    Ok(Redirect::to("/admin/media?notice=deleted").into_response())
+    Ok(false)
 }

@@ -30,6 +30,7 @@ pub enum ContentOrder {
     PublishedDesc,
     UpdatedDesc,
     CreatedDesc,
+    PageOrder,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,34 @@ impl Default for ContentFilter {
             offset: 0,
             order: ContentOrder::PublishedDesc,
         }
+    }
+}
+
+#[derive(Default)]
+pub struct PublishingOptions {
+    pub published_at: Option<i64>,
+    pub page_order: Option<i32>,
+    pub custom_fields: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+impl PublishingOptions {
+    fn metadata(&self, existing: &str) -> String {
+        if self.page_order.is_none() && self.custom_fields.is_none() {
+            return existing.to_string();
+        }
+        let mut value =
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(existing)
+                .unwrap_or_default();
+        if let Some(order) = self.page_order {
+            value.insert("page_order".into(), order.into());
+        }
+        if let Some(fields) = &self.custom_fields {
+            value.insert(
+                "custom_fields".into(),
+                serde_json::Value::Object(fields.clone()),
+            );
+        }
+        serde_json::Value::Object(value).to_string()
     }
 }
 

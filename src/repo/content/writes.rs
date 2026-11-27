@@ -3,13 +3,30 @@
 use super::*;
 
 pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
-    create_with_promotion(pool, input, None).await
+    create_with_options(pool, input, PublishingOptions::default()).await
+}
+
+pub async fn create_with_options(
+    pool: &SqlitePool,
+    input: ContentInput,
+    options: PublishingOptions,
+) -> AppResult<i64> {
+    insert_content(pool, input, None, options).await
 }
 
 pub(super) async fn create_with_promotion(
     pool: &SqlitePool,
     input: ContentInput,
     promotion_source: Option<&Content>,
+) -> AppResult<i64> {
+    insert_content(pool, input, promotion_source, PublishingOptions::default()).await
+}
+
+async fn insert_content(
+    pool: &SqlitePool,
+    input: ContentInput,
+    promotion_source: Option<&Content>,
+    options: PublishingOptions,
 ) -> AppResult<i64> {
     if !KINDS.contains(&input.kind.as_str()) {
         return Err(AppError::bad_request("未知的内容类型"));
@@ -44,7 +61,9 @@ pub(super) async fn create_with_promotion(
     let slug_base = input.slug.as_deref().unwrap_or(&title);
     let slug = unique_slug(pool, slug_base, None).await?;
     let now = now_ts();
-    let published_at = (status == "published").then_some(now);
+    let published_at = options
+        .published_at
+        .or_else(|| (status == "published").then_some(now));
     let excerpt = input
         .excerpt
         .clone()
@@ -57,7 +76,7 @@ pub(super) async fn create_with_promotion(
         "INSERT INTO contents(kind, title, slug, body, excerpt, status, visibility, author_id, \
                 created_at, updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at) \
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '{}', NULL)",
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL)",
     )
     .bind(&input.kind)
     .bind(&title)
@@ -74,6 +93,7 @@ pub(super) async fn create_with_promotion(
     .bind(input.review_notes.as_deref())
     .bind(allow_comments)
     .bind(input.source_note_id)
+    .bind(options.metadata("{}"))
     .execute(&mut *transaction)
     .await;
 
@@ -132,6 +152,25 @@ pub async fn update_with_publish_permission(
     id: i64,
     patch: ContentPatch,
     can_publish: bool,
+) -> AppResult<Content> {
+    update_content(pool, id, patch, can_publish, PublishingOptions::default()).await
+}
+
+pub async fn update_with_options(
+    pool: &SqlitePool,
+    id: i64,
+    patch: ContentPatch,
+    options: PublishingOptions,
+) -> AppResult<Content> {
+    update_content(pool, id, patch, true, options).await
+}
+
+async fn update_content(
+    pool: &SqlitePool,
+    id: i64,
+    patch: ContentPatch,
+    can_publish: bool,
+    options: PublishingOptions,
 ) -> AppResult<Content> {
     let current = get_by_id(pool, id)
         .await?
@@ -202,11 +241,10 @@ pub async fn update_with_publish_permission(
     };
 
     let now = now_ts().max(current.updated_at.saturating_add(1));
-    let published_at = if status == "published" {
-        current.published_at.or(Some(now))
-    } else {
-        current.published_at
-    };
+    let published_at = options
+        .published_at
+        .or(current.published_at)
+        .or_else(|| (status == "published").then_some(now));
     let deleted_at = if status == "trash" {
         current.deleted_at.or(Some(now))
     } else {
@@ -221,7 +259,7 @@ pub async fn update_with_publish_permission(
     let update = sqlx::query(
         "UPDATE contents SET title = ?, slug = ?, body = ?, excerpt = ?, status = ?, \
                 visibility = ?, updated_at = ?, published_at = ?, review_status = ?, \
-                review_notes = ?, allow_comments = ?, deleted_at = ? \
+                review_notes = ?, allow_comments = ?, deleted_at = ?, metadata = ? \
          WHERE id = ? AND updated_at = ? AND (? OR status != 'published')",
     )
     .bind(&title)
@@ -236,6 +274,7 @@ pub async fn update_with_publish_permission(
     .bind(&review_notes)
     .bind(allow_comments)
     .bind(deleted_at)
+    .bind(options.metadata(&current.metadata))
     .bind(id)
     .bind(current.updated_at)
     .bind(can_publish)

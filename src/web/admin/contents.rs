@@ -37,7 +37,11 @@ pub(super) async fn content_list(
         include_private: true,
         limit: page_size,
         offset: (page - 1) * page_size,
-        order: content::ContentOrder::UpdatedDesc,
+        order: if kind == "page" {
+            content::ContentOrder::PageOrder
+        } else {
+            content::ContentOrder::UpdatedDesc
+        },
         ..Default::default()
     };
     let (items, total) = content::list(&state.db, &filter, site.timezone_offset).await?;
@@ -135,7 +139,7 @@ pub(super) async fn content_edit(
     if view.content.kind != kind {
         return Err(AppError::not_found("内容不存在"));
     }
-    let form = form_from_view(&view);
+    let form = form_from_view(&view, site.timezone_offset);
     edit_response(
         &state,
         &session,
@@ -249,12 +253,27 @@ pub(super) async fn edit_response(
     .into_response())
 }
 
-pub(super) fn form_from_view(view: &crate::models::ContentView) -> ContentFormView {
+fn form_from_view(view: &crate::models::ContentView, timezone_offset: i32) -> ContentFormView {
+    let metadata: serde_json::Value =
+        serde_json::from_str(&view.content.metadata).unwrap_or_default();
     ContentFormView {
         title: view.content.title.clone(),
         slug: view.content.slug.clone(),
         body: view.content.body.clone(),
         expected_updated_at: Some(view.content.updated_at),
+        published_at: view
+            .content
+            .published_at
+            .map(|ts| crate::util::format_date(ts, timezone_offset, "%Y-%m-%dT%H:%M:%S"))
+            .unwrap_or_default(),
+        page_order: metadata["page_order"]
+            .as_i64()
+            .map(|n| n.to_string())
+            .unwrap_or_default(),
+        custom_fields: metadata["custom_fields"]
+            .as_object()
+            .map(|fields| serde_json::to_string_pretty(fields).unwrap_or_default())
+            .unwrap_or_default(),
         excerpt: view.content.excerpt.clone().unwrap_or_default(),
         status: view.content.status.clone(),
         visibility: view.content.visibility.clone(),
@@ -281,6 +300,9 @@ pub(super) fn form_from_submission(form: &ContentForm, kind: &str) -> ContentFor
         slug: form.slug.clone().unwrap_or_default(),
         body: form.body.clone(),
         expected_updated_at: form.expected_updated_at,
+        published_at: form.published_at.clone().unwrap_or_default(),
+        page_order: form.page_order.clone().unwrap_or_default(),
+        custom_fields: form.custom_fields.clone().unwrap_or_default(),
         excerpt: form.excerpt.clone().unwrap_or_default(),
         status: form
             .status
@@ -340,6 +362,58 @@ pub(super) fn parse_tags(value: Option<&str>) -> Vec<String> {
         .collect()
 }
 
+async fn publishing_options(
+    state: &AppState,
+    kind: &str,
+    form: &ContentForm,
+) -> AppResult<content::PublishingOptions> {
+    use chrono::{NaiveDateTime, TimeZone};
+
+    let mut options = content::PublishingOptions::default();
+    if let Some(value) = form
+        .published_at
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        let value = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S")
+            .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M"))
+            .map_err(|_| AppError::bad_request("发布日期格式无效"))?;
+        let site = settings::load(&state.db, &state.config.site_url).await?;
+        options.published_at = site
+            .timezone()
+            .from_local_datetime(&value)
+            .single()
+            .map(|date| date.timestamp());
+        if options
+            .published_at
+            .is_some_and(|ts| ts > crate::util::now_ts())
+        {
+            return Err(AppError::bad_request("发布日期不能在未来"));
+        }
+    }
+    if kind == "page"
+        && let Some(value) = form.page_order.as_deref()
+    {
+        options.page_order = Some(if value.trim().is_empty() {
+            0
+        } else {
+            value
+                .trim()
+                .parse()
+                .map_err(|_| AppError::bad_request("页面排序必须为整数"))?
+        });
+    }
+    if let Some(value) = form.custom_fields.as_deref().map(str::trim) {
+        options.custom_fields = Some(if value.is_empty() {
+            Default::default()
+        } else {
+            serde_json::from_str(value)
+                .map_err(|_| AppError::bad_request("自定义字段必须是 JSON 对象"))?
+        });
+    }
+    Ok(options)
+}
+
 pub(super) async fn content_create(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
@@ -380,7 +454,11 @@ pub(super) async fn content_create(
         source_note_id: None,
     };
 
-    match content::create(&state.db, input).await {
+    let result = match publishing_options(&state, kind, &form).await {
+        Ok(options) => content::create_with_options(&state.db, input, options).await,
+        Err(error) => Err(error),
+    };
+    match result {
         Ok(id) => Ok(
             Redirect::to(&format!("/admin/{kind_path}/{id}/edit?notice=created")).into_response(),
         ),
@@ -449,7 +527,11 @@ pub(super) async fn content_update(
         ),
     };
 
-    match content::update(&state.db, id, patch).await {
+    let result = match publishing_options(&state, kind, &form).await {
+        Ok(options) => content::update_with_options(&state.db, id, patch, options).await,
+        Err(error) => Err(error),
+    };
+    match result {
         Ok(updated) => {
             let notice = if action == "publish" && updated.status == "published" {
                 "published"

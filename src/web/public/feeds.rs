@@ -146,6 +146,7 @@ pub async fn sitemap(State(state): State<AppState>) -> AppResult<Response> {
         &state.db,
         &content::ContentFilter {
             kind: Some("page".to_string()),
+            order: content::ContentOrder::PageOrder,
             status: Some("published".to_string()),
             limit: 500,
             ..Default::default()

@@ -20,6 +20,9 @@ pub async fn list(
         ContentOrder::UpdatedDesc => {
             query.push(" ORDER BY c.updated_at DESC, c.id DESC");
         }
+        ContentOrder::PageOrder => {
+            query.push(" ORDER BY CASE WHEN json_valid(c.metadata) THEN COALESCE(CAST(json_extract(c.metadata, '$.page_order') AS INTEGER), 0) ELSE 0 END, c.updated_at DESC, c.id DESC");
+        }
         ContentOrder::CreatedDesc => {
             query.push(" ORDER BY c.created_at DESC, c.id DESC");
         }

@@ -126,6 +126,22 @@
       </label>
     </div>
 
+    {% if kind != "note" %}
+    <div class="form-row">
+      <label class="field">发布时间（站点时区）
+        <input type="datetime-local" name="published_at" step="1" value="{{ form.published_at }}">
+      </label>
+      {% if kind == "page" %}
+      <label class="field">页面排序（小的在前）
+        <input type="number" name="page_order" value="{{ form.page_order }}" step="1">
+      </label>
+      {% endif %}
+    </div>
+    <label class="field">自定义字段（JSON 对象）
+      <textarea name="custom_fields" rows="3" placeholder='{"subtitle":"副标题"}'>{{ form.custom_fields }}</textarea>
+    </label>
+    {% endif %}
+
     <label class="field">Review 备注
       <textarea name="review_notes" rows="3" placeholder="给作者或 AI 的 review 意见">{{ form.review_notes }}</textarea>
     </label>

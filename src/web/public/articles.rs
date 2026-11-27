@@ -97,7 +97,7 @@ pub async fn post(
         comment_count,
         comment_form,
         reply_to,
-        canonical: format!("{}/archives/{}", site.site_url, slug),
+        canonical: format!("{}{}", site.site_url, site.post_path(&slug)),
         prev,
         next,
     };

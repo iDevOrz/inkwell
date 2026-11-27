@@ -12,7 +12,7 @@
 {% block top_actions %}
   {% if let Some(item) = item %}
     <a class="button button-ghost" href="/admin/{{ kind_path }}/{{ item.content.id }}/annotate">划词批注</a>
-    <a class="button button-ghost" href="{{ item.content.public_url() }}" target="_blank" rel="noopener">查看 ↗</a>
+    <a class="button button-ghost" href="{{ ctx.site.content_path(&item.content) }}" target="_blank" rel="noopener">查看 ↗</a>
   {% endif %}
 {% endblock %}
 
@@ -174,7 +174,7 @@
           <dt>字数</dt><dd>{{ item.content.body.len() }}</dd>
         </dl>
         <div class="side-links">
-          <a href="{{ item.content.public_url() }}" target="_blank" rel="noopener">公开页面 ↗</a>
+          <a href="{{ ctx.site.content_path(&item.content) }}" target="_blank" rel="noopener">公开页面 ↗</a>
           <a href="/admin/{{ kind_path }}/{{ item.content.id }}/edit">刷新</a>
         </div>
       </section>
@@ -185,7 +185,7 @@
           {% if let Some(promoted) = promoted %}
             <p class="muted">已转为文章：</p>
             <p><a href="/admin/posts/{{ promoted.id }}/edit">{{ promoted.title }}</a></p>
-            <p><a href="/archives/{{ promoted.slug }}" target="_blank" rel="noopener">查看文章 ↗</a></p>
+            <p><a href="{{ ctx.site.post_path(&promoted.slug) }}" target="_blank" rel="noopener">查看文章 ↗</a></p>
             <form method="post" action="/admin/notes/{{ item.content.id }}/promote">
               <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
               <input type="hidden" name="sync" value="1">

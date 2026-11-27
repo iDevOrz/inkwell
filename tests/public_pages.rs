@@ -318,3 +318,42 @@ async fn comments_are_refused_where_they_are_not_allowed() {
     );
     assert_eq!(comment_count(&app, post_id).await, 0);
 }
+
+#[tokio::test]
+async fn configured_permalinks_and_comment_cutoff_reach_public_pages() {
+    let app = TestApp::new().await;
+    let mut config = site(&app).await;
+    config.permalink_style = "posts".to_string();
+    config.comments_close_days = 7;
+    config.feed_size = 1;
+    settings::update(&app.pool, &config).await.unwrap();
+    let id = welcome_id(&app).await;
+    sqlx::query("UPDATE contents SET published_at = 0 WHERE id = ?")
+        .bind(id)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
+    for uri in [
+        "/",
+        "/timeline/more",
+        "/feed.xml",
+        "/atom.xml",
+        "/sitemap.xml",
+    ] {
+        let (status, html) = app.page(uri, None).await;
+        assert_eq!(status, 200, "{uri}");
+        assert!(html.contains("/posts/hello-inkwell"), "{uri}");
+    }
+    let (status, html) = app.page("/posts/hello-inkwell", None).await;
+    assert_eq!(status, 200);
+    assert!(!html.contains(&format!("action=\"/comments/{id}\"")));
+    let result = app
+        .post_form(
+            &format!("/comments/{id}"),
+            None,
+            &[("author", "Guest"), ("body", "Comment")],
+        )
+        .await;
+    assert_eq!(result.status(), StatusCode::BAD_REQUEST);
+}

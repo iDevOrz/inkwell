@@ -22,9 +22,39 @@ pub struct SiteSettings {
     pub comments_moderation: bool,
     pub comments_require_email: bool,
     pub feed_full_text: bool,
+    pub feed_size: i64,
+    pub comments_require_url: bool,
+    pub comments_close_days: i64,
+    pub permalink_style: String,
 }
 
 impl SiteSettings {
+    pub fn post_path(&self, slug: &str) -> String {
+        let prefix = if self.permalink_style == "posts" {
+            "posts"
+        } else {
+            "archives"
+        };
+        format!("/{prefix}/{}", crate::util::path_segment(slug))
+    }
+
+    pub fn content_path(&self, content: &crate::models::Content) -> String {
+        if content.kind == "post" {
+            self.post_path(&content.slug)
+        } else {
+            content.public_url()
+        }
+    }
+
+    pub fn allows_comments(&self, content: &crate::models::Content) -> bool {
+        self.comments_enabled
+            && content.allow_comments != 0
+            && (self.comments_close_days == 0
+                || crate::util::now_ts()
+                    .saturating_sub(content.published_at.unwrap_or(content.created_at))
+                    < self.comments_close_days * 86_400)
+    }
+
     pub fn home_quote(&self) -> Option<&str> {
         use rand::seq::IndexedRandom;
 
@@ -58,6 +88,10 @@ impl SiteSettings {
             comments_moderation: true,
             comments_require_email: true,
             feed_full_text: true,
+            feed_size: 20,
+            comments_require_url: false,
+            comments_close_days: 0,
+            permalink_style: "archives".to_string(),
         }
     }
 
@@ -89,6 +123,16 @@ pub async fn ensure_defaults(pool: &SqlitePool, site_url: &str) -> AppResult<()>
             bool_value(defaults.comments_require_email),
         ),
         ("feed_full_text", bool_value(defaults.feed_full_text)),
+        ("feed_size", defaults.feed_size.to_string()),
+        (
+            "comments_require_url",
+            bool_value(defaults.comments_require_url),
+        ),
+        (
+            "comments_close_days",
+            defaults.comments_close_days.to_string(),
+        ),
+        ("permalink_style", defaults.permalink_style),
         ("installation_id", random_token(24)),
     ];
 
@@ -152,6 +196,18 @@ pub async fn load(pool: &SqlitePool, fallback_url: &str) -> AppResult<SiteSettin
         comments_moderation: get_bool("comments_moderation", defaults.comments_moderation),
         comments_require_email: get_bool("comments_require_email", defaults.comments_require_email),
         feed_full_text: get_bool("feed_full_text", defaults.feed_full_text),
+        feed_size: get("feed_size")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(defaults.feed_size)
+            .clamp(1, 100),
+        comments_require_url: get_bool("comments_require_url", defaults.comments_require_url),
+        comments_close_days: get("comments_close_days")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(defaults.comments_close_days)
+            .clamp(0, 3650),
+        permalink_style: get("permalink_style")
+            .filter(|value| value == "posts")
+            .unwrap_or(defaults.permalink_style),
     })
 }
 
@@ -180,6 +236,16 @@ pub async fn update(pool: &SqlitePool, settings: &SiteSettings) -> AppResult<()>
             bool_value(settings.comments_require_email),
         ),
         ("feed_full_text", bool_value(settings.feed_full_text)),
+        ("feed_size", settings.feed_size.to_string()),
+        (
+            "comments_require_url",
+            bool_value(settings.comments_require_url),
+        ),
+        (
+            "comments_close_days",
+            settings.comments_close_days.to_string(),
+        ),
+        ("permalink_style", settings.permalink_style.clone()),
     ];
 
     let mut transaction = crate::db::begin_write(pool).await?;

@@ -60,6 +60,25 @@ pub(super) async fn settings_submit(
     }
 
     let current = settings::load(&state.db, &state.config.site_url).await?;
+    let Some(feed_size) = bounded_value(form.feed_size.as_deref(), current.feed_size, 1, 100)
+    else {
+        return settings_error(&state, &session, &form, "订阅条数必须在 1 到 100 之间").await;
+    };
+    let Some(comments_close_days) = bounded_value(
+        form.comments_close_days.as_deref(),
+        current.comments_close_days,
+        0,
+        3650,
+    ) else {
+        return settings_error(&state, &session, &form, "评论截止天数必须在 0 到 3650 之间").await;
+    };
+    let permalink_style = form
+        .permalink_style
+        .as_deref()
+        .unwrap_or(&current.permalink_style);
+    if !matches!(permalink_style, "archives" | "posts") {
+        return settings_error(&state, &session, &form, "永久链接格式无效").await;
+    }
     let avatar_url = form
         .avatar_url
         .as_deref()
@@ -98,9 +117,27 @@ pub(super) async fn settings_submit(
         comments_moderation: form.comments_moderation.is_some(),
         comments_require_email: form.comments_require_email.is_some(),
         feed_full_text: form.feed_full_text.is_some(),
+        feed_size,
+        comments_require_url: if form.comments_close_days.is_some() {
+            form.comments_require_url.is_some()
+        } else {
+            current.comments_require_url
+        },
+        comments_close_days,
+        permalink_style: permalink_style.to_string(),
     };
     settings::update(&state.db, &settings).await?;
     Ok(Redirect::to("/admin/settings?notice=settings_saved").into_response())
+}
+
+fn bounded_value(value: Option<&str>, fallback: i64, min: i64, max: i64) -> Option<i64> {
+    match value {
+        Some(value) => value
+            .parse()
+            .ok()
+            .filter(|value| (min..=max).contains(value)),
+        None => Some(fallback),
+    }
 }
 
 pub(super) async fn settings_error(
@@ -134,6 +171,21 @@ pub(super) async fn settings_error(
         comments_moderation: form.comments_moderation.is_some(),
         comments_require_email: form.comments_require_email.is_some(),
         feed_full_text: form.feed_full_text.is_some(),
+        feed_size: form
+            .feed_size
+            .as_deref()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(ctx.site.feed_size),
+        comments_require_url: form.comments_require_url.is_some(),
+        comments_close_days: form
+            .comments_close_days
+            .as_deref()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(ctx.site.comments_close_days),
+        permalink_style: form
+            .permalink_style
+            .clone()
+            .unwrap_or_else(|| ctx.site.permalink_style.clone()),
     };
     Ok(render(SettingsTemplate {
         ctx,

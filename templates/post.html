@@ -94,13 +94,13 @@
         <footer class="post-footer reading-post-footer">
           <div class="post-nav">
             {% if let Some(prev) = prev %}
-              <a class="post-nav-link" href="/archives/{{ prev.slug }}">
+              <a class="post-nav-link" href="{{ ctx.site.post_path(&prev.slug) }}">
                 <span class="post-nav-label">上一篇</span>
                 <span>{{ prev.title }}</span>
               </a>
             {% endif %}
             {% if let Some(next) = next %}
-              <a class="post-nav-link post-nav-next" href="/archives/{{ next.slug }}">
+              <a class="post-nav-link post-nav-next" href="{{ ctx.site.post_path(&next.slug) }}">
                 <span class="post-nav-label">下一篇</span>
                 <span>{{ next.title }}</span>
               </a>
@@ -129,18 +129,18 @@
                   {% endif %}
                 </div>
                 <div class="comment-body">{{ item.comment.body }}</div>
-                {% if ctx.site.comments_enabled && post.content.allow_comments != 0 %}
-                  <a class="reply-link" href="/archives/{{ post.content.slug }}?reply={{ item.comment.id }}#comment-form">回复</a>
+                {% if ctx.site.allows_comments(&post.content) %}
+                  <a class="reply-link" href="{{ ctx.site.post_path(&post.content.slug) }}?reply={{ item.comment.id }}#comment-form">回复</a>
                 {% endif %}
               </div>
             {% endfor %}
           </div>
         {% endif %}
 
-        {% if ctx.site.comments_enabled && post.content.allow_comments != 0 %}
+        {% if ctx.site.allows_comments(&post.content) %}
           <form class="comment-form reading-comment-form" id="comment-form" method="post" action="/comments/{{ post.content.id }}">
             {% if let Some(reply) = reply_to %}
-              <p class="replying">回复 <strong>{{ reply.comment.author }}</strong>，<a href="/archives/{{ post.content.slug }}#comment-form">取消</a></p>
+              <p class="replying">回复 <strong>{{ reply.comment.author }}</strong>，<a href="{{ ctx.site.post_path(&post.content.slug) }}#comment-form">取消</a></p>
             {% endif %}
             <input type="hidden" name="parent_id" value="{{ comment_form.parent_id }}">
             <div class="honeypot" aria-hidden="true">
@@ -151,10 +151,10 @@
                 <input type="text" name="author" required value="{{ comment_form.author }}" autocomplete="nickname">
               </label>
               <label>邮箱
-                <input type="email" name="email" value="{{ comment_form.email }}" autocomplete="email">
+                <input type="email" name="email" {% if ctx.site.comments_require_email %}required{% endif %} value="{{ comment_form.email }}" autocomplete="email">
               </label>
               <label>网站
-                <input type="url" name="url" value="{{ comment_form.url }}" autocomplete="url">
+                <input type="url" name="url" {% if ctx.site.comments_require_url %}required{% endif %} value="{{ comment_form.url }}" autocomplete="url">
               </label>
             </div>
             <label>评论

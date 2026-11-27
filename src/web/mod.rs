@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .route("/timeline/all", get(public::home_all))
         .route("/timeline/more", get(public::timeline_more))
         .route("/archives/{slug}", get(public::post))
+        .route("/posts/{slug}", get(public::post))
         .route("/pages/{slug}", get(public::page))
         .route("/categories/{slug}", get(public::category))
         .route("/tags/{slug}", get(public::tag))

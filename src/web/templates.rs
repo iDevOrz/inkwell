@@ -14,6 +14,7 @@ use super::views::{AdminCtx, CommentItem, PostLink, PublicCtx, StatusOption};
 #[derive(Debug, Clone, Serialize)]
 pub struct TimelineEntry {
     pub post: TimelinePost,
+    pub url: String,
     pub year: Option<String>,
 }
 

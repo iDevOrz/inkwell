@@ -159,6 +159,10 @@ pub struct SettingsForm {
     pub comments_moderation: Option<String>,
     pub comments_require_email: Option<String>,
     pub feed_full_text: Option<String>,
+    pub feed_size: Option<String>,
+    pub comments_require_url: Option<String>,
+    pub comments_close_days: Option<String>,
+    pub permalink_style: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -6,6 +6,7 @@ pub(super) async fn settings_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     session.require_admin()?;
     let ctx = admin_ctx(
@@ -16,7 +17,14 @@ pub(super) async fn settings_page(
         error_for(query.error.as_deref()),
     )
     .await?;
-    let settings = settings::load(&state.db, &state.config.site_url).await?;
+    let settings = ctx.site.clone();
+    if uri.path() == "/api/admin/settings" {
+        return Ok(Json(json!({
+            "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf,
+            "notice": ctx.notice, "error": ctx.error, "settings": settings,
+        }))
+        .into_response());
+    }
     Ok(render(SettingsTemplate {
         ctx,
         settings,
@@ -204,8 +212,12 @@ struct BackupTemplate {
 pub(super) async fn backup_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     session.require_admin()?;
     let ctx = admin_ctx(&state, &session, "backup", None, None).await?;
+    if uri.path() == "/api/admin/backup" {
+        return Ok(frontend_response(&ctx, serde_json::Value::Null));
+    }
     Ok(render(BackupTemplate { ctx })?.into_response())
 }

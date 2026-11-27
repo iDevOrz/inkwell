@@ -32,8 +32,25 @@ pub(super) async fn users_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     session.require_admin()?;
+    if uri.path() == "/api/admin/users" {
+        let ctx = admin_ctx(
+            &state,
+            &session,
+            "users",
+            notice_for(query.notice.as_deref()),
+            None,
+        )
+        .await?;
+        let users = user::list_managed(&state.db).await?;
+        return Ok(Json(json!({
+            "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf,
+            "notice": ctx.notice, "users": users, "roles": ROLES,
+        }))
+        .into_response());
+    }
     users_response(&state, &session, notice_for(query.notice.as_deref()), None).await
 }
 

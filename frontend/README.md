@@ -1,0 +1,44 @@
+# Inkwell Next.js 前端
+
+公开博客和后台使用同一个 Next.js App Router 应用。React 负责页面渲染和交互，Rust/Axum 负责内容、登录会话、权限、SQLite 和写入。界面使用 shadcn/ui CLI 导入的组件源码。
+
+## 本地开发
+
+使用独立数据目录启动 Rust，避免在预览里写入正式数据。已有数据库使用 `inkwell backup` 和 `inkwell restore` 复制到预览目录。
+
+```sh
+DATA_DIR=/tmp/inkwell-dev-data BIND_ADDR=127.0.0.1:38082 \
+SITE_URL=http://127.0.0.1:38084 cargo run -- serve
+```
+
+新数据库会在 Rust 首次启动时创建管理员。已有数据库的公开地址来自保存的站点设置。
+
+```sh
+cd frontend
+npm ci
+INKWELL_API_ORIGIN=http://127.0.0.1:38082 npm run dev -- --hostname 127.0.0.1 --port 38084
+```
+
+生产模式预览使用以下命令。构建和启动时都传入相同的 Rust 地址，因为 Next.js 在构建时生成回退路由配置。
+
+```sh
+export INKWELL_API_ORIGIN=http://127.0.0.1:38082
+npm run build
+npm run start -- --hostname 127.0.0.1 --port 38084
+```
+
+## 从哪开始读代码
+
+1. [文章路由](app/archives/[slug]/page.tsx)调用[文章服务端组件](components/article-page.tsx)。查看页面源代码，可以看到 Rust 返回的正文如何进入初始 HTML，以及 canonical 如何生成。
+2. [后台访问统计](app/admin/analytics/page.tsx)在服务端读取聚合数据。[图表](components/traffic-chart.tsx)和[侧栏](components/admin-shell.tsx)在浏览器里处理交互。
+3. [Rust API 客户端](lib/inkwell.ts)从服务端转发会话 Cookie。页面上的表单仍交给 Rust 作 CSRF、权限和数据校验。
+4. [代理](proxy.ts)负责登录 Cookie、表单转发和公开文章访问计数。[路由配置](next.config.mjs)把 API、评论提交、订阅和附件交给 Rust。部分校验失败的提交仍会返回原先的 Rust 错误页。
+
+## 验证与切换
+
+- `npm run typecheck` 检查 TypeScript，`npm run build` 检查生产构建。
+- 仓库根目录运行 `cargo test`，覆盖公开文章权限、后台数据和现有写入流程。
+- 正式切换前用独立数据演练公开页面的 SSR、404 和 canonical，以及管理员登录、发布、上传、批注、Token 和回滚。正式环境的反向代理还需要核对真实客户端 IP、CSP 和缓存头。
+- 路由层回退到 Rust 即可恢复现有 Askama 页面。两端使用同一个 Rust 服务时，切换无需转换数据库。
+
+也可以在仓库根目录运行 `docker compose -f compose.frontend-preview.yml up --build`。该配置使用独立数据卷，并把预览绑定到本机 38084 端口。

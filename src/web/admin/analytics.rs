@@ -10,6 +10,7 @@ pub(super) struct AnalyticsQuery {
     article: Option<i64>,
 }
 
+#[derive(serde::Serialize)]
 struct ChartDay {
     label: String,
     views: i64,
@@ -40,6 +41,86 @@ pub(super) async fn analytics_page(
     Query(query): Query<AnalyticsQuery>,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
+    let data = load_analytics(&state, &ctx, query).await?;
+    let AnalyticsData {
+        days,
+        article,
+        article_title,
+        total,
+        change,
+        chart,
+        articles,
+        sources,
+    } = data;
+    let peak = chart.iter().map(|day| day.views).max().unwrap_or_default();
+    let ceiling = ((peak.max(4) + 3) / 4) * 4;
+    let points = chart
+        .iter()
+        .enumerate()
+        .map(|(i, day)| {
+            let x = (i as f64 + 0.5) * 900.0 / days as f64;
+            let y = 220.0 * (1.0 - day.views as f64 / ceiling as f64);
+            format!("{x:.2},{y:.2}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let inset = 450.0 / days as f64;
+    let area = format!("{inset:.2},220 {points} {:.2},220", 900.0 - inset);
+    let article_peak = articles.first().map_or(1, |row| row.views);
+    let source_peak = sources.first().map_or(1, |row| row.views);
+    Ok(render(AnalyticsTemplate {
+        ctx,
+        days,
+        article,
+        article_title,
+        total,
+        change,
+        chart,
+        points,
+        area,
+        ceiling,
+        articles,
+        sources,
+        article_peak,
+        source_peak,
+    })?
+    .into_response())
+}
+
+#[derive(serde::Serialize)]
+struct AnalyticsData {
+    days: u64,
+    article: Option<i64>,
+    article_title: String,
+    total: i64,
+    change: Option<String>,
+    chart: Vec<ChartDay>,
+    articles: Vec<ArticleRank>,
+    sources: Vec<SourceRank>,
+}
+
+pub(super) async fn analytics_json(
+    State(state): State<AppState>,
+    OptionalUser(session): OptionalUser,
+    Query(query): Query<AnalyticsQuery>,
+) -> AppResult<Response> {
+    let session = session.ok_or_else(|| AppError::unauthorized("请先登录"))?;
+    if !session.can_manage_content() {
+        return Err(AppError::forbidden("当前账号没有后台权限"));
+    }
+    let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
+    let data = load_analytics(&state, &ctx, query).await?;
+    Ok(Json(
+        json!({ "data": data, "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf }),
+    )
+    .into_response())
+}
+
+async fn load_analytics(
+    state: &AppState,
+    ctx: &AdminCtx,
+    query: AnalyticsQuery,
+) -> AppResult<AnalyticsData> {
     let days = match query.days {
         Some(days @ (7 | 30 | 90)) => days,
         _ => 30,
@@ -79,37 +160,14 @@ pub(super) async fn analytics_page(
         let percent = (total as f64 / previous as f64 - 1.0) * 100.0;
         format!("{percent:+.1}%")
     });
-    let peak = chart.iter().map(|day| day.views).max().unwrap_or_default();
-    let ceiling = ((peak.max(4) + 3) / 4) * 4;
-    let points = chart
-        .iter()
-        .enumerate()
-        .map(|(i, day)| {
-            let x = (i as f64 + 0.5) * 900.0 / days as f64;
-            let y = 220.0 * (1.0 - day.views as f64 / ceiling as f64);
-            format!("{x:.2},{y:.2}")
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let inset = 450.0 / days as f64;
-    let area = format!("{inset:.2},220 {points} {:.2},220", 900.0 - inset);
-    let article_peak = data.articles.first().map_or(1, |row| row.views);
-    let source_peak = data.sources.first().map_or(1, |row| row.views);
-    Ok(render(AnalyticsTemplate {
-        ctx,
+    Ok(AnalyticsData {
         days,
         article: query.article,
         article_title,
         total,
         change,
         chart,
-        points,
-        area,
-        ceiling,
         articles: data.articles,
         sources: data.sources,
-        article_peak,
-        source_peak,
-    })?
-    .into_response())
+    })
 }

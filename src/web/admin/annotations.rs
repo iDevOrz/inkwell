@@ -7,6 +7,7 @@ pub(super) async fn annotate_page(
     AdminSession(session): AdminSession,
     Path((kind_path, id)): Path<(String, i64)>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -23,11 +24,11 @@ pub(super) async fn annotate_page(
         .filter(|item| item.annotation.kind == "general")
         .count();
     let inline_count = rows.len() - general_count;
-    let annotations = rows
+    let annotations: Vec<_> = rows
         .into_iter()
         .map(|item| annotation_view(item, site.timezone_offset))
         .collect();
-    let proposals = proposal::list_for_content(&state.db, id, None)
+    let proposals: Vec<_> = proposal::list_for_content(&state.db, id, None)
         .await?
         .iter()
         .map(|proposal| proposal_view(proposal, site.timezone_offset))
@@ -42,6 +43,16 @@ pub(super) async fn annotate_page(
     )
     .await?;
 
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "title": view.content.title, "html": view.html, "has_mermaid": view.has_mermaid,
+                "annotations": annotations, "proposals": proposals,
+                "general_count": general_count, "inline_count": inline_count,
+            }),
+        ));
+    }
     Ok(render(AnnotateTemplate {
         ctx,
         kind: kind.to_string(),
@@ -248,6 +259,7 @@ pub(super) async fn annotations_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let status_filter = query
         .status
@@ -260,7 +272,7 @@ pub(super) async fn annotations_page(
     let timezone_offset = settings::load(&state.db, &state.config.site_url)
         .await?
         .timezone_offset;
-    let annotations = rows
+    let annotations: Vec<_> = rows
         .into_iter()
         .map(|item| {
             let kind_path = kind_to_path(&item.content_kind);
@@ -291,6 +303,15 @@ pub(super) async fn annotations_page(
     )
     .await?;
 
+    if uri.path() == "/api/admin/annotations" {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "annotations": annotations, "status_filter": status_filter,
+                "open_count": open_count, "addressed_count": addressed_count,
+            }),
+        ));
+    }
     Ok(render(AnnotationsTemplate {
         ctx,
         annotations,

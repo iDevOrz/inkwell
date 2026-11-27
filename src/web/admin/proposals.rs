@@ -7,6 +7,7 @@ pub(super) async fn proposal_diff(
     AdminSession(session): AdminSession,
     Path((kind_path, id, proposal_id)): Path<(String, i64, i64)>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -35,6 +36,15 @@ pub(super) async fn proposal_diff(
     )
     .await?;
 
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "old_title": item.content.title, "new_title": proposal.title, "proposal": proposal_view,
+                "html": html, "has_mermaid": markdown::contains_mermaid(&proposal.body), "lines": lines,
+            }),
+        ));
+    }
     Ok(render(ProposalDiffTemplate {
         ctx,
         kind: kind.to_string(),
@@ -122,6 +132,7 @@ pub(super) async fn revision_diff(
     AdminSession(session): AdminSession,
     Path((kind_path, id, revision_id)): Path<(String, i64, i64)>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -161,6 +172,15 @@ pub(super) async fn revision_diff(
     )
     .await?;
 
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "old_title": old_title, "new_title": revision.title, "revision": revision_view,
+                "previous": previous_view, "lines": lines,
+            }),
+        ));
+    }
     Ok(render(DiffTemplate {
         ctx,
         kind: kind.to_string(),

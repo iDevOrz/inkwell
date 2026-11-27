@@ -6,7 +6,20 @@ pub(super) async fn media_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
+    if uri.path() == "/api/admin/media" {
+        let ctx = admin_ctx(
+            &state,
+            &session,
+            "media",
+            notice_for(query.notice.as_deref()),
+            error_for(query.error.as_deref()),
+        )
+        .await?;
+        let items = media_views(&state, ctx.site.timezone_offset).await?;
+        return Ok(frontend_response(&ctx, json!(items)));
+    }
     media_response(
         &state,
         &session,
@@ -23,7 +36,11 @@ pub(super) async fn media_response(
     error: Option<String>,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(state, session, "media", notice, error.clone()).await?;
-    let site = ctx.site.clone();
+    let media = media_views(state, ctx.site.timezone_offset).await?;
+    Ok(render(MediaTemplate { ctx, media, error })?.into_response())
+}
+
+async fn media_views(state: &AppState, timezone_offset: i32) -> AppResult<Vec<MediaView>> {
     let mut references = HashMap::<i64, Vec<_>>::new();
     for reference in media::references(&state.db, 200).await? {
         references
@@ -31,16 +48,15 @@ pub(super) async fn media_response(
             .or_default()
             .push(reference);
     }
-    let media = media::list(&state.db, 200)
+    Ok(media::list(&state.db, 200)
         .await?
         .iter()
         .map(|item| {
-            let mut view = MediaView::from_media(item, site.timezone_offset);
+            let mut view = MediaView::from_media(item, timezone_offset);
             view.references = references.remove(&item.id).unwrap_or_default();
             view
         })
-        .collect();
-    Ok(render(MediaTemplate { ctx, media, error })?.into_response())
+        .collect())
 }
 
 pub(super) struct StoredUpload {

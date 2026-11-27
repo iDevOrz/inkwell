@@ -6,6 +6,7 @@ pub(super) async fn terms_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let kind = query
         .status
@@ -21,6 +22,21 @@ pub(super) async fn terms_page(
         ),
         None => None,
     };
+    if uri.path() == "/api/admin/terms" {
+        let ctx = admin_ctx(
+            &state,
+            &session,
+            "terms",
+            notice_for(query.notice.as_deref()),
+            error_for(query.error.as_deref()),
+        )
+        .await?;
+        let terms = term::list(&state.db, &kind).await?;
+        return Ok(frontend_response(
+            &ctx,
+            json!({ "kind": kind, "terms": terms, "editing": editing }),
+        ));
+    }
     terms_response(
         &state,
         &session,

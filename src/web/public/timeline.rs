@@ -142,3 +142,37 @@ pub async fn timeline_more(
 
     Ok((headers, body).into_response())
 }
+
+pub async fn timeline_json(
+    State(state): State<AppState>,
+    Query(query): Query<TimelineQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+) -> AppResult<Response> {
+    let site = crate::settings::load(&state.db, &state.config.site_url).await?;
+    let before = query.before_ts.zip(query.before_id);
+    let all = uri.path().ends_with("/timeline/all");
+    let (posts, has_more) = if all {
+        (
+            content::timeline(&state.db, site.timezone_offset).await?,
+            false,
+        )
+    } else {
+        content::timeline_page(&state.db, TIMELINE_PAGE_SIZE, before, site.timezone_offset).await?
+    };
+    let (timeline, more) = build_timeline(posts, query.last_year.as_deref(), has_more, &site);
+    let total = content::count_timeline(&state.db).await?;
+    Ok(axum::Json(serde_json::json!({
+        "title": site.title,
+        "description": site.description,
+        "avatar_url": site.avatar_url,
+        "icp_number": site.icp_number,
+        "footer_text": site.footer_text,
+        "quote": site.home_quote(),
+        "year": site.copyright_year(),
+        "canonical": format!("{}/{}", site.site_url, if all { "timeline/all" } else { "" }),
+        "total": total,
+        "timeline": timeline,
+        "more": more,
+    }))
+    .into_response())
+}

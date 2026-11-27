@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+    --sidebar: hsl(0 0% 98%);
+    --sidebar-foreground: hsl(240 5.3% 26.1%);
+    --sidebar-primary: hsl(240 5.9% 10%);
+    --sidebar-primary-foreground: hsl(0 0% 98%);
+    --sidebar-accent: hsl(240 4.8% 95.9%);
+    --sidebar-accent-foreground: hsl(240 5.9% 10%);
+    --sidebar-border: hsl(220 13% 91%);
+    --sidebar-ring: hsl(217.2 91.2% 59.8%);
+}
+
+.dark {
+    --sidebar: hsl(240 5.9% 10%);
+    --sidebar-foreground: hsl(240 4.8% 95.9%);
+    --sidebar-primary: hsl(224.3 76.3% 48%);
+    --sidebar-primary-foreground: hsl(0 0% 100%);
+    --sidebar-accent: hsl(240 3.7% 15.9%);
+    --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
+    --sidebar-border: hsl(240 3.7% 15.9%);
+    --sidebar-ring: hsl(217.2 91.2% 59.8%);
+}
+
+@theme inline {
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --background: oklch(.985 .002 240);
+  --foreground: oklch(.19 .014 248);
+  --card: white;
+  --muted: oklch(.95 .004 245);
+  --muted-foreground: oklch(.49 .018 248);
+  --border: oklch(.89 .007 245);
+  --ring: oklch(.61 .12 174);
+  --chart: oklch(.52 .13 172);
+}
+
+.dark {
+  --background: oklch(.17 .01 248);
+  --foreground: oklch(.94 .006 245);
+  --card: oklch(.21 .012 248);
+  --muted: oklch(.25 .013 248);
+  --muted-foreground: oklch(.72 .018 245);
+  --border: oklch(.32 .014 248);
+  --ring: oklch(.72 .13 174);
+  --chart: oklch(.73 .14 171);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--ring);
+  --color-primary: var(--foreground);
+  --color-primary-foreground: var(--background);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent: var(--muted);
+  --color-accent-foreground: var(--foreground);
+  --color-destructive: oklch(.55 .21 28);
+  --color-chart-1: var(--chart);
+}
+
+body { background: var(--background); color: var(--foreground); }
+.article-body { line-height: 1.85; overflow-wrap: anywhere; }
+.article-body :where(p, ul, ol, pre, table, blockquote, figure) { margin-block: 1.25em; }
+.article-body :where(h2, h3, h4) { margin: 1.75em 0 .6em; font-weight: 650; scroll-margin-top: 5rem; line-height: 1.25; }
+.article-body h2 { font-size: 1.55em; }
+.article-body h3 { font-size: 1.22em; }
+.article-body ul { list-style: disc; padding-inline-start: 1.5em; }
+.article-body ol { list-style: decimal; padding-inline-start: 1.5em; }
+.article-body a { text-decoration: underline; text-underline-offset: .2em; }
+.article-body :where(pre, blockquote, code:not(pre code)) { border-radius: .45rem; background: var(--muted); }
+.article-body :where(pre, blockquote) { overflow-x: auto; padding: 1rem; }
+.article-body code:not(pre code) { padding: .12em .27em; }
+.article-body table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
+.article-body :where(td, th) { border: 1px solid var(--border); padding: .35rem .6rem; }
+.article-body img { height: auto; border-radius: .45rem; }
+
+.is-hidden { display: none; }
+.annotation-highlight {
+  background: color-mix(in oklab, var(--chart) 22%, transparent);
+  border-radius: .2rem;
+}
+
+::highlight(annotation-highlight) {
+  background-color: color-mix(in oklab, var(--chart) 22%, transparent);
+}
+@theme inline {
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+}

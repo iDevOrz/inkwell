@@ -6,6 +6,7 @@ pub(super) async fn review_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(
         &state,
@@ -30,11 +31,21 @@ pub(super) async fn review_page(
     )
     .await?;
     let (comments, _) = comment::list_admin(&state.db, "pending", 50, 0).await?;
-    let comments = comments
+    let comments: Vec<_> = comments
         .iter()
         .map(|row| CommentAdminView::from_row(row, site.timezone_offset))
         .collect();
 
+    if uri.path() == "/api/admin/review" {
+        let reviews: Vec<_> = reviews.iter().map(|item| json!({
+            "id": item.content.id, "title": item.content.title, "url": item.content.admin_url(),
+            "kind": item.content.kind, "date": item.updated_label, "excerpt": item.excerpt_text,
+        })).collect();
+        return Ok(frontend_response(
+            &ctx,
+            json!({ "reviews": reviews, "comments": comments }),
+        ));
+    }
     Ok(render(ReviewTemplate {
         ctx,
         reviews,

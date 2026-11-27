@@ -7,6 +7,7 @@ pub(super) async fn content_list(
     AdminSession(session): AdminSession,
     Path(kind_path): Path<String>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -36,7 +37,7 @@ pub(super) async fn content_list(
         include_deleted: true,
         include_private: true,
         limit: page_size,
-        offset: (page - 1) * page_size,
+        offset: (page - 1).saturating_mul(page_size),
         order: if kind == "page" {
             content::ContentOrder::PageOrder
         } else {
@@ -54,6 +55,40 @@ pub(super) async fn content_list(
         total,
         page_size,
     );
+
+    if uri.path().starts_with("/api/admin/content/") {
+        let items: Vec<_> = items
+            .iter()
+            .map(|item| {
+                json!({
+                    "id": item.content.id,
+                    "title": item.content.title,
+                    "slug": item.content.slug,
+                    "status": item.content.status,
+                    "status_label": item.content.status_label(),
+                    "review_label": item.content.review_label(),
+                    "private": item.content.visibility == "private",
+                    "url": item.content.admin_url(),
+                    "date": item.updated_label,
+                    "promoted_id": item.promoted_id,
+                })
+            })
+            .collect();
+        return Ok(Json(json!({
+            "site_title": ctx.site.title,
+            "user": ctx.user,
+            "csrf": ctx.csrf,
+            "notice": ctx.notice,
+            "error": ctx.error,
+            "heading": kind_label(kind),
+            "items": items,
+            "pagination": pagination,
+            "status": status_filter,
+            "q": search_query,
+            "counts": counts,
+        }))
+        .into_response());
+    }
 
     Ok(render(AdminListTemplate {
         ctx,
@@ -108,11 +143,12 @@ pub(super) async fn content_new(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Path(kind_path): Path<String>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
     };
-    edit_response(
+    let model = edit_model(
         &state,
         &session,
         kind,
@@ -122,7 +158,11 @@ pub(super) async fn content_new(
         None,
         None,
     )
-    .await
+    .await?;
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(&model.ctx, editor_json(&model)));
+    }
+    Ok(render(model)?.into_response())
 }
 
 pub(super) async fn content_edit(
@@ -130,6 +170,7 @@ pub(super) async fn content_edit(
     AdminSession(session): AdminSession,
     Path((kind_path, id)): Path<(String, i64)>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -140,7 +181,7 @@ pub(super) async fn content_edit(
         return Err(AppError::not_found("内容不存在"));
     }
     let form = form_from_view(&view, site.timezone_offset);
-    edit_response(
+    let model = edit_model(
         &state,
         &session,
         kind,
@@ -150,7 +191,11 @@ pub(super) async fn content_edit(
         notice_for(query.notice.as_deref()),
         None,
     )
-    .await
+    .await?;
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(&model.ctx, editor_json(&model)));
+    }
+    Ok(render(model)?.into_response())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -164,6 +209,21 @@ pub(super) async fn edit_response(
     notice: Option<String>,
     error: Option<String>,
 ) -> AppResult<Response> {
+    let model = edit_model(state, session, kind, kind_path, item, form, notice, error).await?;
+    Ok(render(model)?.into_response())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn edit_model(
+    state: &AppState,
+    session: &AuthSession,
+    kind: &str,
+    kind_path: &str,
+    item: Option<crate::models::ContentView>,
+    form: ContentFormView,
+    notice: Option<String>,
+    error: Option<String>,
+) -> AppResult<EditTemplate> {
     let ctx = admin_ctx(state, session, kind_path, notice, error.clone()).await?;
     let site = ctx.site.clone();
     let categories = term::list(&state.db, "category")
@@ -230,7 +290,7 @@ pub(super) async fn edit_response(
     let visibilities = visibility_options(&form.visibility);
     let reviews = crate::web::views::review_options(&form.review_status);
 
-    Ok(render(EditTemplate {
+    Ok(EditTemplate {
         ctx,
         kind: kind.to_string(),
         kind_label: kind_label(kind).to_string(),
@@ -249,8 +309,27 @@ pub(super) async fn edit_response(
         promoted,
         source_note,
         error,
-    })?
-    .into_response())
+    })
+}
+
+fn editor_json(model: &EditTemplate) -> serde_json::Value {
+    let item = model.item.as_ref().map(|item| json!({
+        "author": item.author_name, "created": item.created_label, "updated": item.updated_label,
+        "published": item.published_label, "url": model.ctx.site.content_path(&item.content),
+        "backlinks": item.backlinks.iter().map(|link| json!({
+            "title": link.content.title, "href": link.content.admin_url()
+        })).collect::<Vec<_>>(),
+        "outgoing": item.outgoing.iter().map(|link| json!({
+            "title": link.title, "href": link.target_admin_url
+        })).collect::<Vec<_>>(),
+    }));
+    json!({
+        "heading": model.kind_label, "id": model.content_id, "item": item, "form": model.form,
+        "categories": model.categories, "tags": model.all_tags,
+        "statuses": model.statuses, "visibilities": model.visibilities, "reviews": model.reviews,
+        "revisions": model.revisions, "proposals": model.proposals, "promoted": model.promoted,
+        "source_note": model.source_note,
+    })
 }
 
 fn form_from_view(view: &crate::models::ContentView, timezone_offset: i32) -> ContentFormView {

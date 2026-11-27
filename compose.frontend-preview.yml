@@ -1,0 +1,31 @@
+services:
+  inkwell-preview-api:
+    build: .
+    environment:
+      SITE_URL: ${PREVIEW_SITE_URL:-http://127.0.0.1:38084}
+      ADMIN_USER: ${PREVIEW_ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${PREVIEW_ADMIN_PASSWORD:-}
+      TRUST_PROXY_HEADERS: "true"
+    volumes:
+      - preview_data:/app/data
+    healthcheck:
+      test: ["CMD", "inkwell", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  inkwell-preview-frontend:
+    build: ./frontend
+    environment:
+      INKWELL_API_ORIGIN: http://inkwell-preview-api:3000
+    ports:
+      - "127.0.0.1:38084:3000"
+    depends_on:
+      inkwell-preview-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+volumes:
+  preview_data:

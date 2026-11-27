@@ -132,7 +132,7 @@ pub(crate) async fn update_profile(
     Ok(())
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, serde::Serialize)]
 pub struct ManagedUser {
     pub id: i64,
     pub username: String,

@@ -1,0 +1,31 @@
+import { AdminShell } from "@/components/admin-shell";
+import { adminData, type AdminContext } from "@/lib/inkwell";
+
+export type Search = Promise<Record<string, string | undefined>>;
+
+export async function resource<T>(name: string, searchParams?: Search) {
+  const params = await searchParams;
+  const query = new URLSearchParams();
+  for (const key of ["notice", "error", "status", "page", "edit"]) {
+    const value = params?.[key];
+    if (typeof value === "string") query.set(key, value);
+  }
+  const suffix = query.size ? "?" + query : "";
+  return adminData<{ data: T; notice: string | null; error: string | null }>(
+    name + suffix, "/admin/" + name.replace(/^content\//, "") + suffix,
+  );
+}
+
+export function AdminPage({ context, title, children }: {
+  context: AdminContext & { notice?: string | null; error?: string | null };
+  title: string;
+  children: React.ReactNode;
+}) {
+  return <AdminShell site={context.site_title} user={context.user} csrf={context.csrf} sidebarOpen={context.sidebarOpen} title={title}>
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5 px-4 py-6 sm:px-7">
+      {context.notice && <p role="status">{context.notice}</p>}
+      {context.error && <p role="alert" className="text-destructive">{context.error}</p>}
+      {children}
+    </div>
+  </AdminShell>;
+}

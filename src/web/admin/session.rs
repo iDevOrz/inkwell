@@ -19,6 +19,28 @@ pub(super) async fn login_page(
     .await
 }
 
+pub(super) async fn login_model(
+    State(state): State<AppState>,
+    OptionalUser(session): OptionalUser,
+    Query(query): Query<LoginQuery>,
+) -> AppResult<Response> {
+    if session.is_some() {
+        return Ok(Redirect::to("/admin").into_response());
+    }
+    let site = settings::load(&state.db, &state.config.site_url).await?;
+    let csrf = random_token(24);
+    let mut response = Json(json!({
+        "title": site.title, "csrf": csrf, "next": safe_next(query.next.as_deref()),
+        "error": error_for(query.error.as_deref()),
+    }))
+    .into_response();
+    response.headers_mut().append(
+        SET_COOKIE,
+        login_csrf_cookie(&csrf, state.config.secure_cookies),
+    );
+    Ok(response)
+}
+
 pub(super) async fn login_submit(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -163,6 +185,7 @@ pub(super) async fn profile_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let homepage = user::homepage(&state.db, session.user.id).await?;
     let ctx = admin_ctx(
@@ -173,6 +196,14 @@ pub(super) async fn profile_page(
         None,
     )
     .await?;
+    if uri.path() == "/api/admin/profile" {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "display_name": session.user.display_name, "email": session.user.email, "homepage": homepage,
+            }),
+        ));
+    }
     Ok(render(ProfileTemplate {
         ctx,
         display_name: session.user.display_name,
@@ -240,6 +271,7 @@ pub(super) async fn password_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(
         &state,
@@ -249,6 +281,9 @@ pub(super) async fn password_page(
         error_for(query.error.as_deref()),
     )
     .await?;
+    if uri.path() == "/api/admin/password" {
+        return Ok(frontend_response(&ctx, serde_json::Value::Null));
+    }
     Ok(render(PasswordTemplate { ctx, error: None })?.into_response())
 }
 

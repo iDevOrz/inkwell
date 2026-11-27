@@ -74,10 +74,42 @@ use tokens::*;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/login", get(login_page).post(login_submit))
+        .route("/api/admin/login-form", get(login_model))
         .route("/admin/logout", post(logout))
         .route("/admin", get(dashboard))
+        .route("/api/admin/profile", get(profile_page))
+        .route("/api/admin/password", get(password_page))
+        .route("/api/admin/comments", get(comments_page))
+        .route("/api/admin/terms", get(terms_page))
+        .route("/api/admin/media", get(media_page))
+        .route("/api/admin/backup", get(backup_page))
+        .route("/api/admin/review", get(review_page))
+        .route("/api/admin/annotations", get(annotations_page))
+        .route(
+            "/api/admin/content/{kind}/{id}/annotate",
+            get(annotate_page),
+        )
+        .route(
+            "/api/admin/content/{kind}/{id}/proposals/{proposal_id}",
+            get(proposal_diff),
+        )
+        .route(
+            "/api/admin/content/{kind}/{id}/revisions/{revision_id}",
+            get(revision_diff),
+        )
+        .route("/api/admin/dashboard", get(dashboard))
+        .route("/api/admin/tokens", get(tokens_page).post(token_create))
+        .route("/api/admin/settings", get(settings_page))
+        .route("/api/admin/users", get(users::users_page))
+        .route("/api/admin/content/{kind}", get(content_list))
+        .route("/api/admin/content/{kind}/new", get(content_new))
+        .route("/api/admin/content/{kind}/{id}/edit", get(content_edit))
         .route("/admin/analytics", get(analytics::analytics_page))
-        .route("/admin/users", get(users::users_page).post(users::user_create))
+        .route("/api/admin/analytics", get(analytics::analytics_json))
+        .route(
+            "/admin/users",
+            get(users::users_page).post(users::user_create),
+        )
         .route("/admin/users/{id}", post(users::user_update))
         .route("/admin/users/{id}/{action}", post(users::user_action))
         .route("/admin/profile", get(profile_page).post(profile_submit))
@@ -156,6 +188,7 @@ async fn admin_ctx(
 async fn dashboard(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(&state, &session, "dashboard", None, None).await?;
     let stats = stats::load(&state.db).await?;
@@ -173,7 +206,7 @@ async fn dashboard(
     )
     .await?;
     let (comments, _) = comment::list_admin(&state.db, "pending", 5, 0).await?;
-    let comments = comments
+    let comments: Vec<_> = comments
         .iter()
         .map(|row| CommentAdminView::from_row(row, ctx.site.timezone_offset))
         .collect();
@@ -191,6 +224,46 @@ async fn dashboard(
     )
     .await?;
 
+    if uri.path() == "/api/admin/dashboard" {
+        let summaries = |items: &[crate::models::ContentSummary]| -> Vec<_> {
+            items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "id": item.content.id,
+                        "title": item.content.title,
+                        "url": item.content.admin_url(),
+                        "status": item.content.status_label(),
+                        "date": item.updated_label,
+                    })
+                })
+                .collect()
+        };
+        let comments: Vec<_> = comments
+            .iter()
+            .map(|item: &CommentAdminView| {
+                json!({
+                    "id": item.id,
+                    "author": item.author,
+                    "body": item.body,
+                    "title": item.content_title,
+                    "url": item.content_admin_url,
+                    "date": item.created_label,
+                })
+            })
+            .collect();
+        return Ok(Json(json!({
+            "site_title": ctx.site.title,
+            "user": ctx.user,
+            "csrf": ctx.csrf,
+            "stats": stats,
+            "reviews": summaries(&reviews),
+            "recent_posts": summaries(&recent_posts),
+            "comments": comments,
+        }))
+        .into_response());
+    }
+
     Ok(render(DashboardTemplate {
         ctx,
         stats,
@@ -199,4 +272,12 @@ async fn dashboard(
         recent_posts,
     })?
     .into_response())
+}
+
+fn frontend_response(ctx: &AdminCtx, data: serde_json::Value) -> Response {
+    Json(json!({
+        "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf,
+        "notice": ctx.notice, "error": ctx.error, "data": data,
+    }))
+    .into_response()
 }

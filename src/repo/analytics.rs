@@ -3,14 +3,14 @@ use sqlx::{FromRow, SqlitePool};
 
 use crate::error::AppResult;
 
-#[derive(FromRow)]
+#[derive(FromRow, serde::Serialize)]
 pub struct ArticleRank {
     pub id: i64,
     pub title: String,
     pub views: i64,
 }
 
-#[derive(FromRow)]
+#[derive(FromRow, serde::Serialize)]
 pub struct SourceRank {
     pub source: String,
     pub views: i64,

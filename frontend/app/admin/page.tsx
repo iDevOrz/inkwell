@@ -7,7 +7,7 @@ export const metadata = { title: "仪表盘 · Inkwell" };
 
 const metrics = [
   ["published_posts", "已发布文章"], ["drafts", "草稿"], ["notes", "笔记"],
-  ["pending_comments", "待审核评论"], ["pending_reviews", "待 Review"], ["media", "媒体文件"],
+  ["pending_comments", "待审核评论"], ["pending_reviews", "待审阅"], ["media", "媒体文件"],
 ] as const;
 
 type Row = { id: number; title: string; url: string; date: string };
@@ -34,7 +34,7 @@ export default async function Dashboard() {
           </CardContent></Card>)}
         </div>
         <div className="grid gap-5 lg:grid-cols-2">
-          <Queue title="Review 队列" href="/admin/review" items={data.reviews} />
+          <Queue title="内容审阅" href="/admin/review" items={data.reviews} />
           <Queue title="待审核评论" href="/admin/comments" items={data.comments} />
         </div>
         <Queue title="最近更新" href="/admin/posts" items={data.recent_posts} />

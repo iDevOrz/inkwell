@@ -48,6 +48,7 @@ pub(super) async fn annotate_page(
             &ctx,
             json!({
                 "title": view.content.title, "html": view.html, "has_mermaid": view.has_mermaid,
+                "review_status": view.content.review_label(), "review_notes": view.content.review_notes,
                 "annotations": annotations, "proposals": proposals,
                 "general_count": general_count, "inline_count": inline_count,
             }),

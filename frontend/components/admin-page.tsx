@@ -3,7 +3,7 @@ import { adminData, type AdminContext } from "@/lib/inkwell";
 
 export type Search = Promise<Record<string, string | undefined>>;
 
-export async function resource<T>(name: string, searchParams?: Search) {
+export async function resource<T>(name: string, searchParams?: Search, returnPath?: string) {
   const params = await searchParams;
   const query = new URLSearchParams();
   for (const key of ["notice", "error", "status", "page", "edit"]) {
@@ -11,8 +11,10 @@ export async function resource<T>(name: string, searchParams?: Search) {
     if (typeof value === "string") query.set(key, value);
   }
   const suffix = query.size ? "?" + query : "";
+  const destination = returnPath ?? "/admin/" + name.replace(/^content\//, "");
+  const returnQuery = query.size ? (destination.includes("?") ? "&" : "?") + query : "";
   return adminData<{ data: T; notice: string | null; error: string | null }>(
-    name + suffix, "/admin/" + name.replace(/^content\//, "") + suffix,
+    name + suffix, destination + returnQuery,
   );
 }
 

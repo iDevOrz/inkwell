@@ -79,6 +79,7 @@ pub struct ReviewForm {
     #[serde(rename = "_csrf")]
     pub csrf: Option<String>,
     pub verdict: String,
+    pub return_to_content: Option<String>,
     pub notes: Option<String>,
     pub publish: Option<String>,
 }

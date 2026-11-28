@@ -74,7 +74,7 @@ export async function EditorPage({ kind, id, searchParams }: {
             <div className="flex flex-wrap gap-2">
               <Button name="action" value="save" type="submit">保存更改</Button>
               {kind !== "notes" && <Button name="action" value="publish" type="submit" variant="outline">发布</Button>}
-              <Button name="action" value="submit_review" type="submit" variant="outline">提交 Review</Button>
+              <Button name="action" value="submit_review" type="submit" variant="outline">提交审阅</Button>
               {id && <Button variant="ghost" asChild><a href={path + "/annotate"}>划词批注</a></Button>}
             </div>
           </form>

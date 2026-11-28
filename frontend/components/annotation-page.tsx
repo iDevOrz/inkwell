@@ -14,7 +14,7 @@ type Note = {
   replies: { id: number; author_label: string; body: string; created_label: string }[];
 };
 type AnnotationData = {
-  title: string; html: string; has_mermaid: boolean; annotations: Note[];
+  title: string; review_status: string; review_notes: string | null; html: string; has_mermaid: boolean; annotations: Note[];
   proposals: { id: number; title: string; status_label: string }[];
 };
 
@@ -24,8 +24,12 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
   const { data, csrf } = context;
   const base = "/admin/" + kind + "/" + id;
   const create = base + "/annotations";
-  return <AdminPage context={context} title="划词批注">
-    <Button asChild variant="ghost"><a href={base + "/edit"}>← 返回编辑</a></Button>
+  return <AdminPage context={context} title="内容审阅">
+    <div className="flex flex-wrap gap-2">
+      <Button asChild variant="ghost"><a href="/admin/review">← 审阅列表</a></Button>
+      <Button asChild variant="outline"><a href={base + "/edit"}>返回编辑</a></Button>
+      <Button asChild variant="outline"><a href="#review-verdict">审阅结论</a></Button>
+    </div>
     <h1 className="text-2xl font-semibold">{data.title}</h1>
     <div id="annotator" data-csrf={csrf} data-create-url={create} data-content-id={id}
       className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -51,7 +55,7 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
             </form>
           </CardContent>
         </Card>
-        {data.annotations.map((item) => <Card key={item.id} className="annotation-item" data-annotation-id={item.id}
+        {data.annotations.map((item) => <Card key={item.id} id={"annotation-" + item.id} className="annotation-item scroll-mt-4 target:ring-2 target:ring-ring" data-annotation-id={item.id}
           data-kind={item.kind} data-quote={item.quote ?? undefined} data-prefix={item.prefix ?? undefined}
           data-suffix={item.suffix ?? undefined} data-start={item.start_offset ?? undefined} data-end={item.end_offset ?? undefined}>
           <CardContent className="grid gap-3 text-sm">
@@ -75,6 +79,24 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
         </CardContent></Card>}
       </aside>
     </div>
+    <section id="review-verdict" className="scroll-mt-4">
+      <Card>
+        <CardHeader><CardTitle>审阅结论</CardTitle></CardHeader>
+        <CardContent className="grid gap-3">
+          <p className="text-sm text-muted-foreground">当前状态 · {data.review_status}</p>
+          <form method="post" action={"/admin/review/" + id} className="grid gap-3">
+            <input type="hidden" name="_csrf" value={csrf} />
+            <input type="hidden" name="return_to_content" value="1" />
+            <Textarea name="notes" aria-label="审阅意见" rows={3} defaultValue={data.review_notes ?? ""} placeholder="审阅意见（可选）" />
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" name="verdict" value="approved">通过</Button>
+              <Button type="submit" name="verdict" value="changes_requested" variant="outline">请求修改</Button>
+              {kind !== "notes" && <Button type="submit" name="verdict" value="approve_and_publish" variant="outline">通过并发布</Button>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </section>
     <Button id="annotation-toolbar" type="button" className="is-hidden fixed z-30" size="sm">添加批注</Button>
     {data.has_mermaid && <Mermaid />}
     <Script src="/static/annotations.js?v=1" />

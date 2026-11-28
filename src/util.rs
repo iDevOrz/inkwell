@@ -188,28 +188,20 @@ pub fn client_ip(
     peer: std::net::SocketAddr,
     trust_proxy_headers: bool,
 ) -> String {
-    if trust_proxy_headers {
-        let forwarded = headers
-            .get("x-forwarded-for")
-            .and_then(|value| value.to_str().ok())
-            // Only the right-most hop was written by the trusted proxy;
-            // anything to its left is client-controlled.
-            .and_then(|value| value.rsplit(',').next())
-            .map(str::trim);
-        let real_ip = headers
-            .get("x-real-ip")
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim);
-
-        if let Some(ip) = forwarded
-            .or(real_ip)
-            .and_then(|value| value.parse::<std::net::IpAddr>().ok())
-        {
-            return ip.to_string();
-        }
+    if trust_proxy_headers && let Some(ip) = forwarded_client_ip(headers) {
+        return ip;
     }
-
     peer.ip().to_string()
+}
+
+pub fn forwarded_client_ip(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get("x-forwarded-for")
+        .or_else(|| headers.get("x-real-ip"))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.rsplit(',').next())
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+        .map(|ip| ip.to_string())
 }
 
 pub fn user_agent(headers: &axum::http::HeaderMap) -> Option<String> {

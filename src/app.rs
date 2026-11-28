@@ -36,6 +36,9 @@ pub fn spawn_maintenance(state: AppState) {
             if let Err(error) = purge_expired_sessions(&state.db).await {
                 tracing::warn!(error = ?error, "session cleanup failed");
             }
+            if let Err(error) = crate::repo::analytics::purge(&state.db).await {
+                tracing::warn!(%error, "recent article visit cleanup failed");
+            }
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }
     });

@@ -2,11 +2,13 @@ use askama::Template;
 use chrono::{Days, Utc};
 
 use super::*;
-use crate::repo::analytics::{ArticleRank, SourceRank, report};
+use crate::repo::analytics::{ArticleRank, SourceRank, Traffic, Visit, recent, report};
 
 #[derive(Deserialize)]
 pub(super) struct AnalyticsQuery {
     days: Option<u64>,
+    #[serde(default)]
+    traffic: Traffic,
     article: Option<i64>,
 }
 
@@ -41,7 +43,7 @@ pub(super) async fn analytics_page(
     Query(query): Query<AnalyticsQuery>,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
-    let data = load_analytics(&state, &ctx, query).await?;
+    let data = load_analytics(&state, &ctx, query, false).await?;
     let AnalyticsData {
         days,
         article,
@@ -51,6 +53,7 @@ pub(super) async fn analytics_page(
         chart,
         articles,
         sources,
+        ..
     } = data;
     let peak = chart.iter().map(|day| day.views).max().unwrap_or_default();
     let ceiling = ((peak.max(4) + 3) / 4) * 4;
@@ -89,6 +92,9 @@ pub(super) async fn analytics_page(
 
 #[derive(serde::Serialize)]
 struct AnalyticsData {
+    traffic: Traffic,
+    timezone_offset: i32,
+    recent_visits: Option<Vec<Visit>>,
     days: u64,
     article: Option<i64>,
     article_title: String,
@@ -109,7 +115,7 @@ pub(super) async fn analytics_json(
         return Err(AppError::forbidden("当前账号没有后台权限"));
     }
     let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
-    let data = load_analytics(&state, &ctx, query).await?;
+    let data = load_analytics(&state, &ctx, query, session.is_admin()).await?;
     Ok(Json(
         json!({ "data": data, "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf }),
     )
@@ -120,6 +126,7 @@ async fn load_analytics(
     state: &AppState,
     ctx: &AdminCtx,
     query: AnalyticsQuery,
+    show_visits: bool,
 ) -> AppResult<AnalyticsData> {
     let days = match query.days {
         Some(days @ (7 | 30 | 90)) => days,
@@ -138,7 +145,15 @@ async fn load_analytics(
         .unwrap_or_else(|| "未知文章".to_string()),
         None => String::new(),
     };
-    let data = report(&state.db, previous_start, start, end, query.article).await?;
+    let data = report(
+        &state.db,
+        previous_start,
+        start,
+        end,
+        query.article,
+        query.traffic,
+    )
+    .await?;
     let previous: i64 = data
         .daily
         .iter()
@@ -160,7 +175,15 @@ async fn load_analytics(
         let percent = (total as f64 / previous as f64 - 1.0) * 100.0;
         format!("{percent:+.1}%")
     });
+    let recent_visits = if show_visits {
+        Some(recent(&state.db, start, end, query.article, query.traffic).await?)
+    } else {
+        None
+    };
     Ok(AnalyticsData {
+        traffic: query.traffic,
+        timezone_offset: ctx.site.timezone_offset,
+        recent_visits,
         days,
         article: query.article,
         article_title,

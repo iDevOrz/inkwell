@@ -10,9 +10,14 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
     if (match && request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
       const view = new URL("/api/public/articles/" + match[1] + "/view", origin);
       const headers = new Headers();
-      for (const field of ["cookie", "referer"]) {
+      for (const field of ["cookie", "referer", "user-agent"]) {
         const value = request.headers.get(field);
         if (value) headers.set(field, value);
+      }
+      // Enable only behind an ingress that overwrites X-Forwarded-For.
+      const forwarded = request.headers.get("x-forwarded-for");
+      if (process.env.INKWELL_TRUST_PROXY_HEADERS === "true" && forwarded) {
+        headers.set("x-forwarded-for", forwarded);
       }
       event.waitUntil(fetch(view, { method: "POST", headers, cache: "no-store" }).catch((error) => {
         console.warn("Could not record article view", error);

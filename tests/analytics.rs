@@ -83,3 +83,67 @@ async fn public_article_views_are_aggregated_and_filterable() {
     assert!(html.contains("analytics-total\">2</p>"));
     assert!(html.contains("First article"));
 }
+
+#[tokio::test]
+async fn bot_filter_preserves_totals_and_only_admins_receive_recent_ips() {
+    use common::body_string;
+    let app = TestApp::new().await;
+    let admin = app.session_for("admin").await;
+    let editor = app.session_for("editor").await;
+    for (uri, method, agent) in [
+        ("/archives/hello-inkwell", Method::GET, "Mozilla/5.0"),
+        (
+            "/api/public/articles/hello-inkwell/view",
+            Method::POST,
+            "Googlebot",
+        ),
+    ] {
+        let response = app
+            .send(
+                Request::builder()
+                    .uri(uri)
+                    .method(method)
+                    .header(header::USER_AGENT, agent)
+                    .header("x-forwarded-for", "203.0.113.12")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert!(response.status().is_success());
+    }
+    for (filter, total, ip) in [("readers", 1, "127.0.0.1"), ("bots", 1, ""), ("all", 2, "")] {
+        let url = format!("/api/admin/analytics?traffic={filter}");
+        let response = app.get(&url, Some(&admin)).await;
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let value: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(value["data"]["total"], total);
+        let visits = value["data"]["recent_visits"].as_array().unwrap();
+        assert_eq!(visits.len(), total as usize);
+        if filter == "readers" {
+            assert_eq!(visits[0]["ip"], ip);
+        }
+        if filter == "bots" {
+            assert_eq!(visits[0]["is_bot"], true);
+            assert!(visits[0]["ip"].is_null());
+        }
+        let response = app.get(&url, Some(&editor)).await;
+        let value: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+        assert_eq!(value["data"]["total"], total);
+        assert!(value["data"]["recent_visits"].is_null());
+    }
+    sqlx::query("UPDATE recent_article_visits SET visited_at = 0")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    inkwell::repo::analytics::purge(&app.pool).await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM recent_article_visits")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    let aggregate: i64 = sqlx::query_scalar("SELECT sum(views) FROM article_views")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(aggregate, 2);
+}

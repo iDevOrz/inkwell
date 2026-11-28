@@ -38,7 +38,11 @@ type Article = {
 };
 
 export type Day = { label: string; views: number };
+export type Traffic = "readers" | "all" | "bots";
 type Report = {
+  traffic: Traffic;
+  timezone_offset: number;
+  recent_visits: { id: number; visited_at: number; title: string; source: string; ip: string | null; is_bot: boolean }[] | null;
   days: number;
   article: number | null;
   article_title: string;

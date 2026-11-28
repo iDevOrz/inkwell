@@ -33,6 +33,7 @@ pub async fn post(
     OptionalUser(session): OptionalUser,
     Path(slug): Path<String>,
     Query(query): Query<ListQuery>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     method: Method,
     headers: HeaderMap,
 ) -> AppResult<Response> {
@@ -108,7 +109,8 @@ pub async fn post(
             .as_ref()
             .is_some_and(AuthSession::can_manage_content)
     {
-        record_article_view(&state, &site, content_row.id, &headers).await;
+        let ip = client_ip(&headers, peer, state.config.trust_proxy_headers);
+        record_article_view(&state, &site, content_row.id, &headers, Some(&ip)).await;
     }
     Ok(response)
 }
@@ -251,7 +253,12 @@ pub async fn article_view(
         && row.is_public()
     {
         let site = crate::settings::load(&state.db, &state.config.site_url).await?;
-        record_article_view(&state, &site, row.id, &headers).await;
+        let ip = if state.config.trust_proxy_headers {
+            crate::util::forwarded_client_ip(&headers)
+        } else {
+            None
+        };
+        record_article_view(&state, &site, row.id, &headers, ip.as_deref()).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -261,12 +268,28 @@ async fn record_article_view(
     site: &crate::settings::SiteSettings,
     id: i64,
     headers: &HeaderMap,
+    ip: Option<&str>,
 ) {
     let day = chrono::Utc::now()
         .with_timezone(&site.timezone())
         .date_naive();
     let source = source_domain(headers, &site.site_url);
-    if let Err(error) = crate::repo::analytics::record(&state.db, day, id, &source).await {
+    let agent = user_agent(headers).unwrap_or_default().to_ascii_lowercase();
+    let is_bot = [
+        "bot",
+        "crawler",
+        "spider",
+        "slurp",
+        "headlesschrome",
+        "curl/",
+        "wget/",
+        "python-urllib/",
+    ]
+    .iter()
+    .any(|marker| agent.contains(marker));
+    if let Err(error) =
+        crate::repo::analytics::record(&state.db, day, id, &source, ip, is_bot).await
+    {
         tracing::warn!(%error, "article view aggregation failed");
     }
 }

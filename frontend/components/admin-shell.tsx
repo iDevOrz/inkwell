@@ -42,7 +42,7 @@ export function AdminShell({ site, user, sidebarOpen, csrf, title, actions, chil
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarMenu className="px-2 group-data-[collapsible=icon]:px-0">
+          <SidebarMenu className="px-2">
             {links.map(([href, label, Icon]) => (
               <SidebarMenuItem key={href}>
                 <SidebarMenuButton tooltip={label} isActive={path === href} asChild>

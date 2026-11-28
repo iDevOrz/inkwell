@@ -31,9 +31,9 @@ export async function articlePage({ params, searchParams }: Props, kind: "articl
   return (
     <>
       <SiteHeader title={data.site_title} avatar={data.avatar_url} />
-      <main className="mx-auto grid max-w-[84rem] gap-8 px-5 py-12 lg:grid-cols-[11rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)_11rem]">
+      <main className={"mx-auto grid max-w-[84rem] gap-8 px-5 py-12 xl:grid-cols-[13rem_minmax(0,1fr)_11rem]" + (data.headings.length ? " lg:grid-cols-[11rem_minmax(0,1fr)]" : "")}>
         <ArticleToc headings={data.headings} />
-        <article className="mx-auto w-full min-w-0 max-w-[50rem]">
+        <article className="mx-auto w-full min-w-0 max-w-[50rem] xl:col-start-2">
           <header className="mb-10">
             {!data.is_public && <p className="mb-3 text-sm text-muted-foreground">仅后台人员可见的预览</p>}
             <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{data.title}</h1>

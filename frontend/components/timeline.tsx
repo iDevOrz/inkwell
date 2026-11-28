@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Timeline as TimelineData } from "@/lib/inkwell";
 
-export function Timeline({ initial, cursor }: { initial: TimelineData["timeline"]; cursor: TimelineData["more"] }) {
+export function Timeline({ initial, cursor, showFullTimeline }: { initial: TimelineData["timeline"]; cursor: TimelineData["more"]; showFullTimeline: boolean }) {
   const [entries, setEntries] = useState(initial);
   const [more, setMore] = useState(cursor);
   const [loading, setLoading] = useState(false);
@@ -59,9 +59,9 @@ export function Timeline({ initial, cursor }: { initial: TimelineData["timeline"
         </li>
       ))}
     </ol>
-    {more && <div ref={marker} className="mt-8 flex flex-wrap items-center gap-2">
-      <Button type="button" variant="outline" disabled={loading} onClick={() => void loadMore()}>{loading ? "加载中…" : "加载更早的文章"}</Button>
-      <Button variant="ghost" asChild><a href="/timeline/all">查看完整时间线</a></Button>
+    {(more || showFullTimeline) && <div ref={marker} className="mt-8 flex flex-wrap items-center gap-2">
+      {more && <Button type="button" variant="outline" disabled={loading} onClick={() => void loadMore()}>{loading ? "加载中…" : "加载更早的文章"}</Button>}
+      {showFullTimeline && <Button variant="ghost" asChild><a href="/timeline/all">查看完整时间线</a></Button>}
       {failed && <p role="status" className="text-sm text-muted-foreground">加载失败，可以再试一次。</p>}
     </div>}
   </>;

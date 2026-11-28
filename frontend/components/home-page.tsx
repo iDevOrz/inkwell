@@ -28,7 +28,7 @@ export async function HomePage({ all = false }: { all?: boolean }) {
             <h1 id="writing-heading" className="text-2xl font-semibold tracking-tight">Writing</h1>
             <span className="text-sm text-muted-foreground">{site.total} 篇</span>
           </header>
-          <Timeline initial={site.timeline} cursor={site.more} />
+          <Timeline initial={site.timeline} cursor={site.more} showFullTimeline={!all} />
         </section>
       </main>
       <SiteFooter year={site.year} icp={site.icp_number} text={site.footer_text} />

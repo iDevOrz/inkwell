@@ -47,12 +47,12 @@ export function Timeline({ initial, cursor, showFullTimeline }: { initial: Timel
   return <>
     <ol>
       {entries.map(({ year, url, post }) => (
-        <li key={post.id} className={"grid grid-cols-[3rem_1rem_minmax(0,1fr)] gap-2 sm:grid-cols-[4rem_1rem_minmax(0,1fr)]" + (year ? " mt-4" : "")}>
-          <span className="pt-1 text-right text-sm font-medium">{year}</span>
+        <li key={post.id} className={"grid grid-cols-[3rem_1rem_minmax(0,1fr)] gap-2 sm:grid-cols-[4rem_1rem_minmax(0,1fr)]" + (year ? " [--year-gap:1rem]" : "")}>
+          <span className="pt-[calc(0.25rem+var(--year-gap,0rem))] text-right text-sm font-medium">{year}</span>
           <span aria-hidden="true" className="relative flex justify-center border-r border-border">
-            <span className={"absolute top-2.5 right-0 translate-x-1/2 rounded-full border border-foreground " + (year ? "size-2.5 bg-foreground" : "size-1.5 bg-background")} />
+            <span className={"absolute top-[calc(0.625rem+var(--year-gap,0rem))] right-0 translate-x-1/2 rounded-full border border-foreground " + (year ? "size-2.5 bg-foreground" : "size-1.5 bg-background")} />
           </span>
-          <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-2 py-1 pl-3 sm:pl-4">
+          <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-2 pt-[calc(0.25rem+var(--year-gap,0rem))] pb-1 pl-3 sm:pl-4">
             <time dateTime={post.published_label} className="font-mono text-xs text-muted-foreground">{post.published_month_day}</time>
             <a href={url} className="break-words text-sm hover:underline sm:text-base">{post.title}</a>
           </div>

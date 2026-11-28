@@ -271,3 +271,73 @@ async fn malformed_arguments_never_cause_internal_errors() {
         }
     }
 }
+
+#[tokio::test]
+async fn external_agent_can_review_and_capture_notes_with_read_write_scopes() {
+    let app = TestApp::new().await;
+    let fixture = fixture(&app).await;
+    let token = app.token_with(&["read", "write"]).await;
+
+    let post = app
+        .tool_as(&token, "content_get", json!({"id": fixture.post}))
+        .await;
+    let current = &post["structuredContent"]["content"];
+    let annotation = app
+        .tool_as(
+            &token,
+            "annotation_create",
+            json!({
+                "content_id": fixture.post, "kind": "inline",
+                "quote": "正文", "comment": "补充背景"
+            }),
+        )
+        .await;
+    let annotation_id = id(&annotation, &["id"]);
+    let proposal = app
+        .tool_as(
+            &token,
+            "proposal_create",
+            json!({
+                "content_id": fixture.post, "body": "补充背景后的正文",
+                "expected_updated_at": current["updated_at"]
+            }),
+        )
+        .await;
+    let proposal_id = id(&proposal, &["id"]);
+    let reply = app
+        .tool_as(
+            &token,
+            "annotation_reply",
+            json!({"id": annotation_id, "body": format!("建议稿 #{proposal_id}"), "status": "addressed"}),
+        )
+        .await;
+    assert_eq!(
+        reply["structuredContent"]["annotation"]["status"],
+        "addressed"
+    );
+    assert_eq!(
+        reply["structuredContent"]["replies"][0]["body"],
+        format!("建议稿 #{proposal_id}")
+    );
+    let unchanged = app
+        .tool_as(&token, "content_get", json!({"id": fixture.post}))
+        .await;
+    assert_eq!(unchanged["structuredContent"]["content"], *current);
+
+    let note = app
+        .tool_as(
+            &token,
+            "note_create",
+            json!({"title": "本地开发笔记", "body": "记录可复用的工作流程", "tags": ["vibe coding"]}),
+        )
+        .await;
+    let note_id = id(&note, &["id"]);
+    let note = app
+        .tool_as(&token, "content_get", json!({"id": note_id}))
+        .await;
+    assert_eq!(
+        note["structuredContent"]["content"]["visibility"],
+        "private"
+    );
+    assert_eq!(note["structuredContent"]["content"]["status"], "inbox");
+}

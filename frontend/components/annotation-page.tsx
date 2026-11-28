@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmForm } from "@/components/confirm-form";
+import { AgentReviewHandoff } from "@/components/agent-review-handoff";
 import { Mermaid } from "@/components/mermaid";
 
 type Note = {
@@ -35,6 +36,9 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
       className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
       <Card><CardContent><div id="annotatable" className="article-body" dangerouslySetInnerHTML={{ __html: data.html }} /></CardContent></Card>
       <aside className="space-y-4">
+        <AgentReviewHandoff key={base} contentId={id} endpoint={`/api/admin/content/${kind}/${id}/annotate`}
+          openIds={data.annotations.filter((item) => item.status === "open").map((item) => item.id)}
+          activity={JSON.stringify([data.annotations, data.proposals])} />
         <Card>
           <CardHeader><CardTitle>添加批注</CardTitle></CardHeader>
           <CardContent className="space-y-4">
@@ -99,6 +103,6 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
     </section>
     <Button id="annotation-toolbar" type="button" className="is-hidden fixed z-30" size="sm">添加批注</Button>
     {data.has_mermaid && <Mermaid />}
-    <Script src="/static/annotations.js?v=1" />
+    <Script src="/static/annotations.js?v=2" />
   </AdminPage>;
 }

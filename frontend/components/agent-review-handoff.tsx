@@ -26,7 +26,7 @@ export function AgentReviewHandoff({ contentId, endpoint, openIds, activity }: {
       "审读正文，将值得作者检查的新发现用 annotation_create 写回。优先用 inline 并提供正文中的准确 quote，整篇意见用 general。避免重复已有批注。",
     ] : [
       `处理这些批注 ID 中仍处于 open 状态的项目：${openIds.join(", ") || "无"}。如果都已关闭，向我说明后结束。`,
-      "如需修改正文，用 proposal_create 提交一份完整 Markdown 建议稿，把 content.updated_at 作为 expected_updated_at 传入。随后用 annotation_reply 逐条回帖，说明改动及建议稿编号。仅在建议稿已覆盖该意见时标记 addressed。遇到版本冲突先重新读取正文。",
+      "如需修改正文，用 proposal_create 提交一份完整 Markdown 建议稿，把 content.updated_at 作为 expected_updated_at 传入。随后用 annotation_reply 逐条回帖，说明改动，并把建议稿编号传给 proposal_id。仅在建议稿已覆盖该意见时标记 addressed。遇到版本冲突先重新读取正文。",
     ]),
     "由作者决定是否接受建议、关闭批注或发布。完成后简要汇报。",
   ].join("\n");

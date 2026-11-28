@@ -234,7 +234,8 @@ pub fn definitions() -> Value {
             json!({
                 "id": {"type": "integer"},
                 "body": {"type": "string"},
-                "status": {"type": "string", "enum": ["open", "addressed", "resolved", "outdated"]}
+                "status": {"type": "string", "enum": ["open", "addressed", "resolved", "outdated"]},
+                "proposal_id": {"type": "integer", "description": "Optional suggested revision for the same content"}
             }),
             &["id", "body"],
         ),

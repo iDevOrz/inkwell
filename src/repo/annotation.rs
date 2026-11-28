@@ -197,7 +197,7 @@ async fn with_replies(
     }
     let ids: Vec<i64> = annotations.iter().map(|annotation| annotation.id).collect();
     let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT id, annotation_id, author, body, created_at \
+        "SELECT id, annotation_id, proposal_id, author, body, created_at \
          FROM annotation_replies WHERE annotation_id IN (",
     );
     let mut separated = query.separated(", ");
@@ -233,6 +233,7 @@ pub async fn reply(
     author: &str,
     body: &str,
     status: Option<&str>,
+    proposal_id: Option<i64>,
 ) -> AppResult<Annotation> {
     let body = body.trim();
     if body.is_empty() {
@@ -243,17 +244,29 @@ pub async fn reply(
     {
         return Err(AppError::bad_request("非法的批注状态"));
     }
-    get(pool, id)
+    let now = now_ts();
+    let mut transaction = crate::db::begin_write(pool).await?;
+    let content_id: i64 = sqlx::query_scalar("SELECT content_id FROM annotations WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *transaction)
         .await?
         .ok_or_else(|| AppError::not_found("批注不存在"))?;
-    let now = now_ts();
-
-    let mut transaction = crate::db::begin_write(pool).await?;
+    if let Some(proposal_id) = proposal_id {
+        let linked_content: Option<i64> =
+            sqlx::query_scalar("SELECT content_id FROM content_proposals WHERE id = ?")
+                .bind(proposal_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        if linked_content != Some(content_id) {
+            return Err(AppError::bad_request("建议稿必须属于同一篇内容"));
+        }
+    }
     sqlx::query(
-        "INSERT INTO annotation_replies(annotation_id, author, body, created_at) \
-         VALUES(?, ?, ?, ?)",
+        "INSERT INTO annotation_replies(annotation_id, proposal_id, author, body, created_at) \
+         VALUES(?, ?, ?, ?, ?)",
     )
     .bind(id)
+    .bind(proposal_id)
     .bind(author)
     .bind(body)
     .bind(now)

@@ -227,6 +227,7 @@ pub struct Annotation {
 pub struct AnnotationReply {
     pub id: i64,
     pub annotation_id: i64,
+    pub proposal_id: Option<i64>,
     pub author: String,
     pub body: String,
     pub created_at: i64,

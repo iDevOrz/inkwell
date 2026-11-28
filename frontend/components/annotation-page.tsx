@@ -12,7 +12,7 @@ type Note = {
   id: number; kind: string; quote: string | null; prefix: string | null; suffix: string | null;
   start_offset: number | null; end_offset: number | null; author_label: string; comment: string;
   created_label: string; status: string; status_label: string;
-  replies: { id: number; author_label: string; body: string; created_label: string }[];
+  replies: { id: number; author_label: string; body: string; created_label: string; proposal_id: number | null }[];
 };
 type AnnotationData = {
   title: string; review_status: string; review_notes: string | null; html: string; has_mermaid: boolean; annotations: Note[];
@@ -68,6 +68,9 @@ export async function AnnotationPage({ kind, id, searchParams }: { kind: string;
             <p className="whitespace-pre-wrap">{item.comment}</p>
             {item.replies.map((reply) => <div key={reply.id} className="border-l border-border pl-3">
               <p className="text-xs text-muted-foreground">{reply.author_label} · {reply.created_label}</p><p className="whitespace-pre-wrap">{reply.body}</p>
+              {reply.proposal_id != null && <a className="underline underline-offset-4" href={base + "/proposals/" + reply.proposal_id}>
+                查看建议稿 #{reply.proposal_id}
+              </a>}
             </div>)}
             <form method="post" action={"/admin/annotations/" + item.id + "/reply"} className="grid gap-2">
               <input type="hidden" name="_csrf" value={csrf} />

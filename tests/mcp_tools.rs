@@ -304,11 +304,27 @@ async fn external_agent_can_review_and_capture_notes_with_read_write_scopes() {
         )
         .await;
     let proposal_id = id(&proposal, &["id"]);
+    let unrelated = app
+        .tool_as(
+            &token,
+            "proposal_create",
+            json!({"content_id": fixture.note, "body": "另一篇内容的建议"}),
+        )
+        .await;
+    let unrelated_id = id(&unrelated, &["id"]);
+    let rejected = app
+        .tool_as(
+            &token,
+            "annotation_reply",
+            json!({"id": annotation_id, "body": "错误关联", "status": "addressed", "proposal_id": unrelated_id}),
+        )
+        .await;
+    assert_eq!(rejected["isError"], true);
     let reply = app
         .tool_as(
             &token,
             "annotation_reply",
-            json!({"id": annotation_id, "body": format!("建议稿 #{proposal_id}"), "status": "addressed"}),
+            json!({"id": annotation_id, "body": "已补充背景", "status": "addressed", "proposal_id": proposal_id}),
         )
         .await;
     assert_eq!(
@@ -316,8 +332,33 @@ async fn external_agent_can_review_and_capture_notes_with_read_write_scopes() {
         "addressed"
     );
     assert_eq!(
-        reply["structuredContent"]["replies"][0]["body"],
-        format!("建议稿 #{proposal_id}")
+        reply["structuredContent"]["replies"][0]["proposal_id"],
+        proposal_id
+    );
+    assert_eq!(
+        reply["structuredContent"]["replies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let session = app.session_for("admin").await;
+    let path = format!("/admin/posts/{}/annotate", fixture.post);
+    let (status, html) = app.page(&path, Some(&session)).await;
+    assert_eq!(status, 200);
+    assert!(html.contains(&format!("查看建议稿 #{proposal_id}")));
+    let api = format!("/api/admin/content/posts/{}/annotate", fixture.post);
+    let (status, body) = app.page(&api, Some(&session)).await;
+    assert_eq!(status, 200);
+    let data: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        data["data"]["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["id"] == annotation_id && item["replies"][0]["proposal_id"] == proposal_id
+            })
     );
     let unchanged = app
         .tool_as(&token, "content_get", json!({"id": fixture.post}))

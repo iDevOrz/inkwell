@@ -199,6 +199,7 @@ pub struct RevisionView {
 #[derive(Debug, Clone, Serialize)]
 pub struct AnnotationReplyView {
     pub id: i64,
+    pub proposal_id: Option<i64>,
     pub author: String,
     pub author_label: String,
     pub body: String,

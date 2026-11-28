@@ -77,6 +77,7 @@ pub(super) fn annotation_view(
         .into_iter()
         .map(|reply| AnnotationReplyView {
             id: reply.id,
+            proposal_id: reply.proposal_id,
             author: reply.author.clone(),
             author_label: actor_label(&reply.author),
             body: reply.body,
@@ -209,6 +210,7 @@ pub(super) async fn annotation_reply(
         id,
         &format!("human:{}", session.user.id),
         &form.body,
+        None,
         None,
     )
     .await?;

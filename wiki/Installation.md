@@ -12,7 +12,7 @@ cp .env.example .env
 cargo run -- serve
 ```
 
-默认地址为 <http://127.0.0.1:3000>，后台在 `/admin`。
+这条命令启动 Rust API 和备用页面，默认地址为 <http://127.0.0.1:3000>。开发 Next.js 页面见[前端说明](../frontend/README.md)。
 
 ## Docker
 
@@ -23,13 +23,26 @@ cp .env.example .env
 至少填写强密码 `ADMIN_PASSWORD`。公网部署时设置外部 HTTPS 地址，例如 `SITE_URL=https://example.com`。`MCP_TOKEN` 可留空，之后可从后台创建独立 Token。
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
 Compose 配置要求提供 `ADMIN_PASSWORD`，不会使用固定的管理员密码。数据保存在本地 `data/`，该目录已加入 `.gitignore`。Unix 系统启动时会将数据目录和媒体根目录权限收紧为仅服务账号可访问（`0700`）。
 镜像内置健康检查：`inkwell healthcheck` 请求 `/healthz`（数据库可用时返回 200，否则 503），Docker 和 Compose 据此标记容器健康状态。也可以把反向代理或监控指向 `GET /healthz`。
 
-Docker Compose 默认只将服务端口绑定到 `127.0.0.1`，建议通过 HTTPS 反向代理对外提供服务。
+默认入口为 <http://127.0.0.1:3000>，由 Next.js 渲染公开站点和后台。Rust API 在 Compose 网络内运行，Next.js 经同一入口转发 MCP、媒体、订阅和表单。HTTPS 反向代理继续指向宿主机的这个端口。可用 `INKWELL_PORT` 修改监听端口。
+
+### 从已有 Inkwell 部署升级
+
+升级前先备份 `data/`。在生产服务器拉取新版本后，执行上面的启动命令。Compose 会用同一个数据目录启动 Rust，再把原先的入口交给 Next.js。确认首页、文章正文和 canonical、后台登录、上传及 MCP 均通过现有域名访问。由 Typecho 迁入数据请先按[迁移文档](Migration.md)完成导入。
+
+如果需要临时回到 Rust 页面，先停止 Next.js，再把同一个端口交回 Rust：
+
+```bash
+docker compose stop frontend
+docker compose -f docker-compose.yml -f compose.rust-fallback.yml up -d --no-deps --wait inkwell
+```
+
+恢复 Next.js 时运行 `docker compose up -d --wait`。两种入口共用 SQLite、媒体和会话数据。
 
 Linux bind mount 使用容器 UID 10001。如果目录权限不允许写入，可调整宿主机目录所有者，或使用 Docker named volume。不要为了绕过权限问题将 `data/` 改成全局可读写；应让目录归容器服务 UID 所有。
 
@@ -42,6 +55,8 @@ Linux bind mount 使用容器 UID 10001。如果目录权限不允许写入，�
 ```text
 TRUST_PROXY_HEADERS=true
 ```
+
+使用 Next.js 入口时，同时设置 `INKWELL_TRUST_PROXY_HEADERS=true`，由 Next.js 将入口代理覆盖后的 IP 转发给 Rust 的文章统计接口。
 
 启用后，Inkwell 取 `X-Forwarded-For` 的**最后一项**（即紧挨着应用的那层代理追加的地址），没有时再用 `X-Real-IP`。这要求应用前面只有一层代理；多层代理时，最外层之后的每一层都要覆盖而不是追加该头。
 

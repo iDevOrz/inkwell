@@ -39,7 +39,7 @@ npm run start -- --hostname 127.0.0.1 --port 38084
 - `npm run typecheck` 检查 TypeScript，`npm run build` 检查生产构建。
 - 仓库根目录运行 `cargo test`，覆盖公开文章权限、后台数据和现有写入流程。
 - 正式切换前用独立数据演练公开页面的 SSR、404 和 canonical，以及管理员登录、发布、上传、批注、Token 和回滚。正式环境的反向代理还需要核对真实客户端 IP、CSP 和缓存头。
-- 路由层回退到 Rust 即可恢复现有 Askama 页面。两端使用同一个 Rust 服务时，切换无需转换数据库。
+- 默认 Docker Compose 将 Next.js 作为统一入口。生产部署和 Rust 页面回退见[安装与部署](../wiki/Installation.md#docker)。
 
 也可以在仓库根目录运行 `docker compose -f compose.frontend-preview.yml up --build`。该配置使用独立数据卷，并把预览绑定到本机 38084 端口。
 

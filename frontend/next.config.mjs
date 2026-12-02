@@ -18,6 +18,8 @@ const rustRoutes = [
 const config = {
   devIndicators: false,
   poweredByHeader: false,
+  // Preserve multipart requests up to the Rust API's 50 MiB cap.
+  experimental: { proxyClientMaxBodySize: 50 * 1024 * 1024 },
   async rewrites() {
     return rustRoutes.map((source) => ({ source, destination: rust + source }));
   },

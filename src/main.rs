@@ -54,6 +54,10 @@ async fn main() -> Result<()> {
         }
         "healthcheck" => health::probe(config.bind_addr),
         "migrate" => {
+            let config = Config {
+                auto_migrate: true,
+                ..config
+            };
             let _pool = db::connect(&config).await?;
             println!("database is up to date");
             Ok(())
@@ -84,9 +88,32 @@ async fn serve(config: Config) -> Result<()> {
         listener,
         router.into_make_service_with_connect_info::<SocketAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await
     .context("run http server")?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                tokio::select! {
+                    _ = terminate.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not register SIGTERM handler");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn print_help() {

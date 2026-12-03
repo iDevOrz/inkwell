@@ -68,7 +68,7 @@ pub(super) async fn comments_page(
 }
 
 pub(super) async fn build_comment_counts(
-    pool: &sqlx::SqlitePool,
+    pool: &sqlx::AnyPool,
     active: &str,
 ) -> AppResult<Vec<StatusCount>> {
     let counts = comment::count_by_status(pool).await?;

@@ -1,4 +1,5 @@
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use crate::db::QueryBuilder;
+use sqlx::{Any, AnyPool};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{Content, ContentProposal};
@@ -30,7 +31,7 @@ struct ProposalVersion {
     summary: Option<String>,
 }
 
-pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<ContentProposal> {
+pub async fn create(pool: &AnyPool, input: ProposalInput) -> AppResult<ContentProposal> {
     let current = content::get_by_id(pool, input.content_id)
         .await?
         .ok_or_else(|| AppError::not_found("内容不存在"))?;
@@ -59,7 +60,7 @@ pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<Conten
     // live text. A caller-supplied base must be that revision; anything older
     // means the content changed after the AI read it.
     let latest_revision_id: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM revisions WHERE content_id = ? ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM revisions WHERE content_id = $1 ORDER BY id DESC LIMIT 1",
     )
     .bind(input.content_id)
     .fetch_optional(pool)
@@ -67,7 +68,7 @@ pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<Conten
     let base_revision_id = match input.base_revision_id {
         Some(id) => {
             let revision_content: Option<i64> =
-                sqlx::query_scalar("SELECT content_id FROM revisions WHERE id = ?")
+                sqlx::query_scalar("SELECT content_id FROM revisions WHERE id = $1")
                     .bind(id)
                     .fetch_optional(pool)
                     .await?;
@@ -84,10 +85,10 @@ pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<Conten
 
     let now = now_ts();
     let mut transaction = crate::db::begin_write(pool).await?;
-    let result = sqlx::query(
+    let proposal_id = sqlx::query_scalar(
         "INSERT INTO content_proposals(content_id, base_revision_id, base_updated_at, title, \
                 body, excerpt, summary, status, author, created_at) \
-         VALUES(?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)",
+         VALUES($1, $2, $3, $4, $5, $6, $7, 'proposed', $8, $9) RETURNING id",
     )
     .bind(input.content_id)
     .bind(base_revision_id)
@@ -98,14 +99,13 @@ pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<Conten
     .bind(input.summary.as_deref())
     .bind(&input.author)
     .bind(now)
-    .execute(&mut *transaction)
+    .fetch_one(&mut *transaction)
     .await?;
 
-    let proposal_id = result.last_insert_rowid();
     sqlx::query(
         "INSERT INTO content_proposal_versions( \
              proposal_id, version, title, body, excerpt, summary, author, created_at \
-         ) VALUES(?, 1, ?, ?, ?, ?, ?, ?)",
+         ) VALUES($1, 1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(proposal_id)
     .bind(&title)
@@ -123,12 +123,12 @@ pub async fn create(pool: &SqlitePool, input: ProposalInput) -> AppResult<Conten
         .ok_or_else(|| AppError::internal("创建版本后读取失败"))
 }
 
-pub async fn get(pool: &SqlitePool, id: i64) -> AppResult<Option<ContentProposal>> {
+pub async fn get(pool: &AnyPool, id: i64) -> AppResult<Option<ContentProposal>> {
     Ok(sqlx::query_as::<_, ContentProposal>(
         "SELECT id, version, content_id, base_revision_id, base_updated_at, title, body, excerpt, \
                 summary, status, author, created_at, resolved_at, decision_note, \
                 applied_revision_id \
-         FROM content_proposals WHERE id = ?",
+         FROM content_proposals WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -136,11 +136,11 @@ pub async fn get(pool: &SqlitePool, id: i64) -> AppResult<Option<ContentProposal
 }
 
 pub async fn list_for_content(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content_id: i64,
     status: Option<&str>,
 ) -> AppResult<Vec<ContentProposal>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, version, content_id, base_revision_id, base_updated_at, title, body, excerpt, \
                 summary, status, author, created_at, resolved_at, decision_note, \
                 applied_revision_id \
@@ -158,14 +158,14 @@ pub async fn list_for_content(
 }
 
 pub async fn latest_proposed(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content_id: i64,
 ) -> AppResult<Option<ContentProposal>> {
     Ok(sqlx::query_as::<_, ContentProposal>(
         "SELECT id, version, content_id, base_revision_id, base_updated_at, title, body, excerpt, \
                 summary, status, author, created_at, resolved_at, decision_note, \
                 applied_revision_id \
-         FROM content_proposals WHERE content_id = ? AND status = 'proposed' \
+         FROM content_proposals WHERE content_id = $1 AND status = 'proposed' \
          ORDER BY created_at DESC, id DESC LIMIT 1",
     )
     .bind(content_id)
@@ -174,7 +174,7 @@ pub async fn latest_proposed(
 }
 
 pub async fn update(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     expected_version: i64,
     title: Option<String>,
@@ -219,9 +219,9 @@ pub async fn update(
     let next_version = current.version + 1;
     let now = now_ts();
     let update = sqlx::query(
-        "UPDATE content_proposals SET title = ?, body = ?, excerpt = ?, summary = ?, \
-                version = ? \
-         WHERE id = ? AND status = 'proposed' AND version = ?",
+        "UPDATE content_proposals SET title = $1, body = $2, excerpt = $3, summary = $4, \
+                version = $5 \
+         WHERE id = $6 AND status = 'proposed' AND version = $7",
     )
     .bind(&title)
     .bind(&body)
@@ -239,7 +239,7 @@ pub async fn update(
     sqlx::query(
         "INSERT INTO content_proposal_versions( \
              proposal_id, version, title, body, excerpt, summary, author, created_at \
-         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+         ) VALUES($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(next_version)
@@ -259,7 +259,7 @@ pub async fn update(
 }
 
 pub async fn apply(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     expected_version: i64,
     actor: &str,
@@ -314,9 +314,9 @@ pub async fn apply(
 
     let now = now_ts();
     let result = sqlx::query(
-        "UPDATE content_proposals SET status = 'applied', resolved_at = ?, \
-                decision_note = ?, applied_revision_id = ? \
-         WHERE id = ? AND status = 'proposed' AND version = ?",
+        "UPDATE content_proposals SET status = 'applied', resolved_at = $1, \
+                decision_note = $2, applied_revision_id = $3 \
+         WHERE id = $4 AND status = 'proposed' AND version = $5",
     )
     .bind(now)
     .bind("已应用")
@@ -341,14 +341,14 @@ pub async fn apply(
 }
 
 async fn get_in_transaction(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     id: i64,
 ) -> AppResult<Option<ContentProposal>> {
     Ok(sqlx::query_as::<_, ContentProposal>(
         "SELECT id, version, content_id, base_revision_id, base_updated_at, title, body, excerpt, \
                 summary, status, author, created_at, resolved_at, decision_note, \
                 applied_revision_id \
-         FROM content_proposals WHERE id = ?",
+         FROM content_proposals WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&mut **transaction)
@@ -356,13 +356,13 @@ async fn get_in_transaction(
 }
 
 async fn get_version_in_transaction(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     proposal_id: i64,
     version: i64,
 ) -> AppResult<Option<ProposalVersion>> {
     Ok(sqlx::query_as::<_, ProposalVersion>(
         "SELECT title, body, excerpt, summary \
-         FROM content_proposal_versions WHERE proposal_id = ? AND version = ?",
+         FROM content_proposal_versions WHERE proposal_id = $1 AND version = $2",
     )
     .bind(proposal_id)
     .bind(version)
@@ -370,12 +370,12 @@ async fn get_version_in_transaction(
     .await?)
 }
 
-pub async fn reject(pool: &SqlitePool, id: i64, note: Option<&str>) -> AppResult<ContentProposal> {
+pub async fn reject(pool: &AnyPool, id: i64, note: Option<&str>) -> AppResult<ContentProposal> {
     let now = now_ts();
     let note = note.map(str::trim).filter(|value| !value.is_empty());
     let result = sqlx::query(
-        "UPDATE content_proposals SET status = 'rejected', resolved_at = ?, decision_note = ? \
-         WHERE id = ? AND status = 'proposed'",
+        "UPDATE content_proposals SET status = 'rejected', resolved_at = $1, decision_note = $2 \
+         WHERE id = $3 AND status = 'proposed'",
     )
     .bind(now)
     .bind(note)
@@ -390,7 +390,7 @@ pub async fn reject(pool: &SqlitePool, id: i64, note: Option<&str>) -> AppResult
         .ok_or_else(|| AppError::internal("拒绝版本后读取失败"))
 }
 
-pub async fn count_proposed(pool: &SqlitePool) -> AppResult<i64> {
+pub async fn count_proposed(pool: &AnyPool) -> AppResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT COUNT(*) FROM content_proposals WHERE status = 'proposed'")
             .fetch_one(pool)

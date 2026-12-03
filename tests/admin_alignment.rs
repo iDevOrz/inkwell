@@ -67,7 +67,7 @@ async fn media_references_and_bulk_deletion_work_through_admin() {
         .fetch_all(&app.pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE contents SET body = ? WHERE slug = 'hello-inkwell'")
+    sqlx::query("UPDATE contents SET body = $1 WHERE slug = 'hello-inkwell'")
         .bind(format!("[attachment](/media/{})", files[0].1))
         .execute(&app.pool)
         .await
@@ -126,7 +126,7 @@ async fn role_changes_revoke_sessions_and_user_removal_preserves_content() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
-    sqlx::query("UPDATE contents SET author_id = ? WHERE slug = 'hello-inkwell'")
+    sqlx::query("UPDATE contents SET author_id = $1 WHERE slug = 'hello-inkwell'")
         .bind(id)
         .execute(&app.pool)
         .await

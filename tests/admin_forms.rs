@@ -645,7 +645,7 @@ async fn password_change_checks_the_old_password_and_ends_other_sessions() {
         StatusCode::OK,
         "own session kept"
     );
-    let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = ?")
+    let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE user_id = $1")
         .bind(user_id)
         .fetch_one(&app.pool)
         .await

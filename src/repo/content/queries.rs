@@ -3,15 +3,15 @@
 use super::*;
 
 pub async fn list(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     filter: &ContentFilter,
     timezone_offset: i32,
 ) -> AppResult<(Vec<ContentSummary>, i64)> {
-    let mut count_query = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM contents c WHERE 1=1");
+    let mut count_query = QueryBuilder::new("SELECT COUNT(*) FROM contents c WHERE 1=1");
     push_filters(&mut count_query, filter);
     let total: i64 = count_query.build_query_scalar().fetch_one(pool).await?;
 
-    let mut query = QueryBuilder::<Sqlite>::new("SELECT c.* FROM contents c WHERE 1=1");
+    let mut query = QueryBuilder::new("SELECT c.* FROM contents c WHERE 1=1");
     push_filters(&mut query, filter);
     match filter.order {
         ContentOrder::PublishedDesc => {
@@ -19,6 +19,9 @@ pub async fn list(
         }
         ContentOrder::UpdatedDesc => {
             query.push(" ORDER BY c.updated_at DESC, c.id DESC");
+        }
+        ContentOrder::PageOrder if crate::db::is_postgres(pool) => {
+            query.push(" ORDER BY inkwell_page_order(c.metadata), c.updated_at DESC, c.id DESC");
         }
         ContentOrder::PageOrder => {
             query.push(" ORDER BY CASE WHEN json_valid(c.metadata) THEN COALESCE(CAST(json_extract(c.metadata, '$.page_order') AS INTEGER), 0) ELSE 0 END, c.updated_at DESC, c.id DESC");
@@ -38,7 +41,7 @@ pub async fn list(
     Ok((items, total))
 }
 
-pub(super) fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &ContentFilter) {
+pub(super) fn push_filters(query: &mut QueryBuilder, filter: &ContentFilter) {
     if let Some(kind) = filter.kind.as_deref().filter(|value| *value != "all") {
         query.push(" AND c.kind = ").push_bind(kind.to_string());
     }
@@ -53,11 +56,11 @@ pub(super) fn push_filters(query: &mut QueryBuilder<Sqlite>, filter: &ContentFil
     {
         let pattern = like_pattern(query_text);
         query
-            .push(" AND (c.title LIKE ")
+            .push(" AND (LOWER(c.title) LIKE LOWER(")
             .push_bind(pattern.clone())
-            .push(" ESCAPE '\\' OR c.body LIKE ")
+            .push(") ESCAPE '\\' OR LOWER(c.body) LIKE LOWER(")
             .push_bind(pattern)
-            .push(" ESCAPE '\\')");
+            .push(") ESCAPE '\\')");
     }
     if let Some(term_id) = filter.term_id {
         query
@@ -113,11 +116,11 @@ pub(super) fn map_timeline(rows: Vec<TimelineRow>, timezone_offset: i32) -> Vec<
 }
 
 pub(super) async fn fetch_timeline(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     limit: Option<i64>,
     before: Option<(i64, i64)>,
 ) -> AppResult<Vec<TimelineRow>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, slug, title, COALESCE(published_at, created_at) AS published_ts \
          FROM contents \
          WHERE kind = 'post' AND status = 'published' AND visibility = 'public' \
@@ -149,14 +152,14 @@ pub(super) async fn fetch_timeline(
 /// Avoids loading article bodies, generating excerpts, and hydrating terms for
 /// every post, which would make the timeline scale with body size rather than
 /// just with the number of titles.
-pub async fn timeline(pool: &SqlitePool, timezone_offset: i32) -> AppResult<Vec<TimelinePost>> {
+pub async fn timeline(pool: &AnyPool, timezone_offset: i32) -> AppResult<Vec<TimelinePost>> {
     let rows = fetch_timeline(pool, None, None).await?;
     Ok(map_timeline(rows, timezone_offset))
 }
 
 /// Fetch one keyset-paginated timeline page. Returns whether more posts exist.
 pub async fn timeline_page(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     limit: i64,
     before: Option<(i64, i64)>,
     timezone_offset: i32,
@@ -170,7 +173,7 @@ pub async fn timeline_page(
     Ok((map_timeline(rows, timezone_offset), has_more))
 }
 
-pub async fn count_timeline(pool: &SqlitePool) -> AppResult<i64> {
+pub async fn count_timeline(pool: &AnyPool) -> AppResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT COUNT(*) FROM contents \
          WHERE kind = 'post' AND status = 'published' AND visibility = 'public' \
@@ -180,33 +183,33 @@ pub async fn count_timeline(pool: &SqlitePool) -> AppResult<i64> {
     .await?)
 }
 
-pub async fn count_by_status(pool: &SqlitePool, kind: &str) -> AppResult<HashMap<String, i64>> {
+pub async fn count_by_status(pool: &AnyPool, kind: &str) -> AppResult<HashMap<String, i64>> {
     let rows: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*) FROM contents WHERE kind = ? GROUP BY status")
+        sqlx::query_as("SELECT status, COUNT(*) FROM contents WHERE kind = $1 GROUP BY status")
             .bind(kind)
             .fetch_all(pool)
             .await?;
     Ok(rows.into_iter().collect())
 }
 
-pub async fn get_by_id(pool: &SqlitePool, id: i64) -> AppResult<Option<Content>> {
+pub async fn get_by_id(pool: &AnyPool, id: i64) -> AppResult<Option<Content>> {
     Ok(sqlx::query_as::<_, Content>(
         "SELECT id, kind, title, slug, body, excerpt, status, visibility, author_id, created_at, \
                 updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at \
-         FROM contents WHERE id = ?",
+         FROM contents WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?)
 }
 
-pub async fn get_by_slug(pool: &SqlitePool, slug: &str) -> AppResult<Option<Content>> {
+pub async fn get_by_slug(pool: &AnyPool, slug: &str) -> AppResult<Option<Content>> {
     Ok(sqlx::query_as::<_, Content>(
         "SELECT id, kind, title, slug, body, excerpt, status, visibility, author_id, created_at, \
                 updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at \
-         FROM contents WHERE slug = ?",
+         FROM contents WHERE slug = $1",
     )
     .bind(slug)
     .fetch_optional(pool)
@@ -214,7 +217,7 @@ pub async fn get_by_slug(pool: &SqlitePool, slug: &str) -> AppResult<Option<Cont
 }
 
 pub async fn hydrate(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     contents: Vec<Content>,
     timezone_offset: i32,
 ) -> AppResult<Vec<ContentSummary>> {
@@ -230,13 +233,9 @@ pub async fn hydrate(
         .into_iter()
         .collect();
 
-    let mut author_query =
-        QueryBuilder::<Sqlite>::new("SELECT id, display_name FROM users WHERE id IN (");
-    let mut separated = author_query.separated(", ");
-    for id in &author_ids {
-        separated.push_bind(id);
-    }
-    separated.push_unseparated(")");
+    let mut author_query = QueryBuilder::new("SELECT id, display_name FROM users WHERE id IN (");
+    author_query.push_bind_list(&author_ids);
+    author_query.push(")");
 
     #[derive(sqlx::FromRow)]
     struct AuthorRow {
@@ -299,24 +298,18 @@ pub async fn hydrate(
     Ok(summaries)
 }
 
-pub(super) async fn load_by_ids(
-    pool: &SqlitePool,
-    ids: &[i64],
-) -> AppResult<HashMap<i64, Content>> {
+pub(super) async fn load_by_ids(pool: &AnyPool, ids: &[i64]) -> AppResult<HashMap<i64, Content>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, kind, title, slug, body, excerpt, status, visibility, author_id, created_at, \
                 updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at \
          FROM contents WHERE id IN (",
     );
-    let mut separated = query.separated(", ");
-    for id in ids {
-        separated.push_bind(id);
-    }
-    separated.push_unseparated(")");
+    query.push_bind_list(ids);
+    query.push(")");
     let rows = query.build_query_as::<Content>().fetch_all(pool).await?;
     Ok(rows
         .into_iter()

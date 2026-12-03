@@ -3,7 +3,7 @@
 use super::*;
 
 /// Render a proposed body with the same wiki-link resolution as the live view.
-pub async fn render_body(pool: &SqlitePool, body: &str, for_admin: bool) -> AppResult<String> {
+pub async fn render_body(pool: &AnyPool, body: &str, for_admin: bool) -> AppResult<String> {
     // Resolve the proposal's own [[links]] (not the live body's links table),
     // so the preview matches what applying the proposal will render.
     let mut links = Vec::new();
@@ -16,7 +16,7 @@ pub async fn render_body(pool: &SqlitePool, body: &str, for_admin: bool) -> AppR
 }
 
 pub async fn get_view(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     timezone_offset: i32,
     for_admin: bool,
@@ -62,7 +62,7 @@ pub async fn get_view(
                 c.review_notes, c.allow_comments, c.source_note_id, c.promoted_to_id, \
                 c.metadata, c.deleted_at \
          FROM links l JOIN contents c ON c.id = l.source_id \
-         WHERE l.target_id = ? AND c.deleted_at IS NULL AND c.status != 'trash' \
+         WHERE l.target_id = $1 AND c.deleted_at IS NULL AND c.status != 'trash' \
          ORDER BY c.updated_at DESC LIMIT 50",
     )
     .bind(id)
@@ -103,15 +103,15 @@ pub async fn get_view(
 }
 
 pub async fn adjacent_posts(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content: &Content,
 ) -> AppResult<(Option<(String, String)>, Option<(String, String)>)> {
     let timestamp = content.published_at.unwrap_or(content.created_at);
     let older = sqlx::query_as::<_, (String, String)>(
         "SELECT title, slug FROM contents \
          WHERE kind = 'post' AND status = 'published' AND visibility = 'public' \
-           AND deleted_at IS NULL AND id != ? \
-           AND COALESCE(published_at, created_at) < ? \
+           AND deleted_at IS NULL AND id != $1 \
+           AND COALESCE(published_at, created_at) < $2 \
          ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 1",
     )
     .bind(content.id)
@@ -122,8 +122,8 @@ pub async fn adjacent_posts(
     let newer = sqlx::query_as::<_, (String, String)>(
         "SELECT title, slug FROM contents \
          WHERE kind = 'post' AND status = 'published' AND visibility = 'public' \
-           AND deleted_at IS NULL AND id != ? \
-           AND COALESCE(published_at, created_at) > ? \
+           AND deleted_at IS NULL AND id != $1 \
+           AND COALESCE(published_at, created_at) > $2 \
          ORDER BY COALESCE(published_at, created_at) ASC, id ASC LIMIT 1",
     )
     .bind(content.id)
@@ -134,7 +134,7 @@ pub async fn adjacent_posts(
     Ok((older, newer))
 }
 
-pub(super) async fn outgoing_links(pool: &SqlitePool, source_id: i64) -> AppResult<Vec<LinkView>> {
+pub(super) async fn outgoing_links(pool: &AnyPool, source_id: i64) -> AppResult<Vec<LinkView>> {
     #[derive(sqlx::FromRow)]
     struct Row {
         target_title: String,
@@ -150,7 +150,7 @@ pub(super) async fn outgoing_links(pool: &SqlitePool, source_id: i64) -> AppResu
          FROM links l \
          LEFT JOIN contents c ON c.id = l.target_id \
          LEFT JOIN contents p ON p.id = c.promoted_to_id \
-         WHERE l.source_id = ? ORDER BY l.target_title COLLATE NOCASE",
+         WHERE l.source_id = $1 ORDER BY LOWER(l.target_title)",
     )
     .bind(source_id)
     .fetch_all(pool)
@@ -177,9 +177,9 @@ pub(super) async fn outgoing_links(pool: &SqlitePool, source_id: i64) -> AppResu
     Ok(result)
 }
 
-pub(super) async fn author_name(pool: &SqlitePool, author_id: i64) -> AppResult<String> {
+pub(super) async fn author_name(pool: &AnyPool, author_id: i64) -> AppResult<String> {
     Ok(
-        sqlx::query_scalar::<_, String>("SELECT display_name FROM users WHERE id = ?")
+        sqlx::query_scalar::<_, String>("SELECT display_name FROM users WHERE id = $1")
             .bind(author_id)
             .fetch_optional(pool)
             .await?

@@ -22,8 +22,8 @@ pub(super) async fn instance_info(
         .ok_or_else(|| AppError::internal("runtime ID is missing"))?;
     let probe_matches = if let Some(probe) = arg_str(args, "probe") {
         sqlx::query_scalar::<_, i64>(
-            "SELECT EXISTS(SELECT 1 FROM settings \
-             WHERE name = '__inkwell_import_target_probe__' AND value = ?)",
+            "SELECT CAST(EXISTS(SELECT 1 FROM settings \
+             WHERE name = '__inkwell_import_target_probe__' AND value = $1) AS BIGINT)",
         )
         .bind(probe)
         .fetch_one(&state.db)

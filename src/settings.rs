@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::error::AppResult;
 use crate::util::{parse_bool, random_token};
@@ -100,7 +100,7 @@ impl SiteSettings {
     }
 }
 
-pub async fn ensure_defaults(pool: &SqlitePool, site_url: &str) -> AppResult<()> {
+pub async fn ensure_defaults(pool: &AnyPool, site_url: &str) -> AppResult<()> {
     let defaults = SiteSettings::defaults(site_url);
     let values = [
         ("site_title", defaults.title),
@@ -137,25 +137,31 @@ pub async fn ensure_defaults(pool: &SqlitePool, site_url: &str) -> AppResult<()>
     ];
 
     for (name, value) in values {
-        sqlx::query("INSERT INTO settings(name, value) VALUES(?, ?) ON CONFLICT(name) DO NOTHING")
-            .bind(name)
-            .bind(value)
-            .execute(pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO settings(name, value) VALUES($1, $2) ON CONFLICT(name) DO NOTHING",
+        )
+        .bind(name)
+        .bind(value)
+        .execute(pool)
+        .await?;
     }
 
-    sqlx::query(
-        "INSERT INTO settings(name, value) VALUES('runtime_id', ?) \
-         ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-    )
-    .bind(random_token(24))
-    .execute(pool)
-    .await?;
+    let runtime_sql = if crate::db::is_postgres(pool) {
+        "INSERT INTO settings(name, value) VALUES('runtime_id', $1)
+         ON CONFLICT(name) DO NOTHING"
+    } else {
+        "INSERT INTO settings(name, value) VALUES('runtime_id', $1)
+         ON CONFLICT(name) DO UPDATE SET value = excluded.value"
+    };
+    sqlx::query(runtime_sql)
+        .bind(random_token(24))
+        .execute(pool)
+        .await?;
 
     Ok(())
 }
 
-pub async fn load(pool: &SqlitePool, fallback_url: &str) -> AppResult<SiteSettings> {
+pub async fn load(pool: &AnyPool, fallback_url: &str) -> AppResult<SiteSettings> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT name, value FROM settings")
         .fetch_all(pool)
         .await?;
@@ -211,7 +217,7 @@ pub async fn load(pool: &SqlitePool, fallback_url: &str) -> AppResult<SiteSettin
     })
 }
 
-pub async fn update(pool: &SqlitePool, settings: &SiteSettings) -> AppResult<()> {
+pub async fn update(pool: &AnyPool, settings: &SiteSettings) -> AppResult<()> {
     let values = [
         ("site_title", settings.title.clone()),
         ("site_description", settings.description.clone()),
@@ -251,7 +257,7 @@ pub async fn update(pool: &SqlitePool, settings: &SiteSettings) -> AppResult<()>
     let mut transaction = crate::db::begin_write(pool).await?;
     for (name, value) in values {
         sqlx::query(
-            "INSERT INTO settings(name, value) VALUES(?, ?) \
+            "INSERT INTO settings(name, value) VALUES($1, $2) \
              ON CONFLICT(name) DO UPDATE SET value = excluded.value",
         )
         .bind(name)

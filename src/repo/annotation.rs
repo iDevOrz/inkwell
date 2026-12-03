@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use crate::db::QueryBuilder;
+use sqlx::AnyPool;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{
@@ -22,7 +23,7 @@ pub struct AnnotationInput {
     pub author: String,
 }
 
-pub async fn create(pool: &SqlitePool, input: AnnotationInput) -> AppResult<Annotation> {
+pub async fn create(pool: &AnyPool, input: AnnotationInput) -> AppResult<Annotation> {
     if !ANNOTATION_KINDS.contains(&input.kind.as_str()) {
         return Err(AppError::bad_request("批注类型必须是 inline 或 general"));
     }
@@ -41,7 +42,7 @@ pub async fn create(pool: &SqlitePool, input: AnnotationInput) -> AppResult<Anno
     }
 
     let content: Option<(String, Option<i64>)> =
-        sqlx::query_as("SELECT status, deleted_at FROM contents WHERE id = ?")
+        sqlx::query_as("SELECT status, deleted_at FROM contents WHERE id = $1")
             .bind(input.content_id)
             .fetch_optional(pool)
             .await?;
@@ -53,10 +54,10 @@ pub async fn create(pool: &SqlitePool, input: AnnotationInput) -> AppResult<Anno
     }
 
     let now = now_ts();
-    let result = sqlx::query(
+    let result = sqlx::query_scalar(
         "INSERT INTO annotations(content_id, kind, quote, prefix, suffix, start_offset, \
                 end_offset, comment, status, author, created_at, updated_at) \
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+         VALUES($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, $11) RETURNING id",
     )
     .bind(input.content_id)
     .bind(&input.kind)
@@ -69,29 +70,26 @@ pub async fn create(pool: &SqlitePool, input: AnnotationInput) -> AppResult<Anno
     .bind(&input.author)
     .bind(now)
     .bind(now)
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
 
-    get(pool, result.last_insert_rowid())
+    get(pool, result)
         .await?
         .ok_or_else(|| AppError::internal("创建批注后读取失败"))
 }
 
-pub async fn get(pool: &SqlitePool, id: i64) -> AppResult<Option<Annotation>> {
+pub async fn get(pool: &AnyPool, id: i64) -> AppResult<Option<Annotation>> {
     Ok(sqlx::query_as::<_, Annotation>(
         "SELECT id, content_id, kind, quote, prefix, suffix, start_offset, end_offset, \
                 comment, status, author, created_at, updated_at, resolved_at \
-         FROM annotations WHERE id = ?",
+         FROM annotations WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?)
 }
 
-pub async fn get_with_replies(
-    pool: &SqlitePool,
-    id: i64,
-) -> AppResult<Option<AnnotationWithReplies>> {
+pub async fn get_with_replies(pool: &AnyPool, id: i64) -> AppResult<Option<AnnotationWithReplies>> {
     let Some(annotation) = get(pool, id).await? else {
         return Ok(None);
     };
@@ -100,11 +98,11 @@ pub async fn get_with_replies(
 }
 
 pub async fn list_for_content(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content_id: i64,
     status: Option<&str>,
 ) -> AppResult<Vec<AnnotationWithReplies>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, content_id, kind, quote, prefix, suffix, start_offset, end_offset, \
                 comment, status, author, created_at, updated_at, resolved_at \
          FROM annotations WHERE content_id = ",
@@ -119,11 +117,11 @@ pub async fn list_for_content(
 }
 
 pub async fn queue(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     status: &str,
     limit: i64,
 ) -> AppResult<Vec<AnnotationWithContent>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, content_id, kind, quote, prefix, suffix, start_offset, end_offset, \
                 comment, status, author, created_at, updated_at, resolved_at \
          FROM annotations WHERE 1 = 1",
@@ -145,14 +143,10 @@ pub async fn queue(
         .collect::<std::collections::HashSet<_>>()
         .into_iter()
         .collect();
-    let mut query = QueryBuilder::<Sqlite>::new(
-        "SELECT id, title, slug, kind, status FROM contents WHERE id IN (",
-    );
-    let mut separated = query.separated(", ");
-    for id in &content_ids {
-        separated.push_bind(id);
-    }
-    separated.push_unseparated(")");
+    let mut query =
+        QueryBuilder::new("SELECT id, title, slug, kind, status FROM contents WHERE id IN (");
+    query.push_bind_list(&content_ids);
+    query.push(")");
 
     #[derive(sqlx::FromRow)]
     struct ContentRow {
@@ -189,22 +183,19 @@ pub async fn queue(
 }
 
 async fn with_replies(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     annotations: Vec<Annotation>,
 ) -> AppResult<Vec<AnnotationWithReplies>> {
     if annotations.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<i64> = annotations.iter().map(|annotation| annotation.id).collect();
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, annotation_id, proposal_id, author, body, created_at \
          FROM annotation_replies WHERE annotation_id IN (",
     );
-    let mut separated = query.separated(", ");
-    for id in &ids {
-        separated.push_bind(id);
-    }
-    separated.push_unseparated(") ORDER BY created_at ASC, id ASC");
+    query.push_bind_list(&ids);
+    query.push(") ORDER BY created_at ASC, id ASC");
 
     let mut replies: HashMap<i64, Vec<AnnotationReply>> = HashMap::new();
     for reply in query
@@ -228,7 +219,7 @@ async fn with_replies(
 }
 
 pub async fn reply(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     author: &str,
     body: &str,
@@ -246,14 +237,14 @@ pub async fn reply(
     }
     let now = now_ts();
     let mut transaction = crate::db::begin_write(pool).await?;
-    let content_id: i64 = sqlx::query_scalar("SELECT content_id FROM annotations WHERE id = ?")
+    let content_id: i64 = sqlx::query_scalar("SELECT content_id FROM annotations WHERE id = $1")
         .bind(id)
         .fetch_optional(&mut *transaction)
         .await?
         .ok_or_else(|| AppError::not_found("批注不存在"))?;
     if let Some(proposal_id) = proposal_id {
         let linked_content: Option<i64> =
-            sqlx::query_scalar("SELECT content_id FROM content_proposals WHERE id = ?")
+            sqlx::query_scalar("SELECT content_id FROM content_proposals WHERE id = $1")
                 .bind(proposal_id)
                 .fetch_optional(&mut *transaction)
                 .await?;
@@ -263,7 +254,7 @@ pub async fn reply(
     }
     sqlx::query(
         "INSERT INTO annotation_replies(annotation_id, proposal_id, author, body, created_at) \
-         VALUES(?, ?, ?, ?, ?)",
+         VALUES($1, $2, $3, $4, $5)",
     )
     .bind(id)
     .bind(proposal_id)
@@ -276,14 +267,14 @@ pub async fn reply(
     // reply never reverts a concurrent resolve by the author.
     sqlx::query(
         "UPDATE annotations SET \
-             status = COALESCE(?1, status), \
-             updated_at = ?2, \
+             status = COALESCE($1, status), \
+             updated_at = $2, \
              resolved_at = CASE \
-                 WHEN ?1 IS NULL THEN resolved_at \
-                 WHEN ?1 = 'resolved' THEN ?2 \
+                 WHEN $1 IS NULL THEN resolved_at \
+                 WHEN $1 = 'resolved' THEN $2 \
                  ELSE NULL \
              END \
-         WHERE id = ?3",
+         WHERE id = $3",
     )
     .bind(status)
     .bind(now)
@@ -297,16 +288,16 @@ pub async fn reply(
         .ok_or_else(|| AppError::internal("回复批注后读取失败"))
 }
 
-pub async fn count_status(pool: &SqlitePool, status: &str) -> AppResult<i64> {
+pub async fn count_status(pool: &AnyPool, status: &str) -> AppResult<i64> {
     Ok(
-        sqlx::query_scalar("SELECT COUNT(*) FROM annotations WHERE status = ?")
+        sqlx::query_scalar("SELECT COUNT(*) FROM annotations WHERE status = $1")
             .bind(status)
             .fetch_one(pool)
             .await?,
     )
 }
 
-pub async fn set_status(pool: &SqlitePool, id: i64, status: &str) -> AppResult<Annotation> {
+pub async fn set_status(pool: &AnyPool, id: i64, status: &str) -> AppResult<Annotation> {
     if !ANNOTATION_STATUSES.contains(&status) {
         return Err(AppError::bad_request("非法的批注状态"));
     }
@@ -317,7 +308,7 @@ pub async fn set_status(pool: &SqlitePool, id: i64, status: &str) -> AppResult<A
         None
     };
     let result = sqlx::query(
-        "UPDATE annotations SET status = ?, updated_at = ?, resolved_at = ? WHERE id = ?",
+        "UPDATE annotations SET status = $1, updated_at = $2, resolved_at = $3 WHERE id = $4",
     )
     .bind(status)
     .bind(now)

@@ -3,12 +3,12 @@
 use super::*;
 
 pub(super) async fn build_wiki_map(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     source_id: i64,
     for_admin: bool,
 ) -> AppResult<HashMap<String, WikiTarget>> {
     let links: Vec<(String, Option<i64>)> =
-        sqlx::query_as("SELECT target_title, target_id FROM links WHERE source_id = ?")
+        sqlx::query_as("SELECT target_title, target_id FROM links WHERE source_id = $1")
             .bind(source_id)
             .fetch_all(pool)
             .await?;
@@ -16,7 +16,7 @@ pub(super) async fn build_wiki_map(
 }
 
 pub(super) async fn wiki_map_for_links(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     links: Vec<(String, Option<i64>)>,
     for_admin: bool,
 ) -> AppResult<HashMap<String, WikiTarget>> {
@@ -77,11 +77,11 @@ pub(super) fn target_href(
 }
 
 pub(super) async fn sync_links_tx(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     source_id: i64,
     body: &str,
 ) -> AppResult<()> {
-    sqlx::query("DELETE FROM links WHERE source_id = ?")
+    sqlx::query("DELETE FROM links WHERE source_id = $1")
         .bind(source_id)
         .execute(&mut **transaction)
         .await?;
@@ -90,7 +90,7 @@ pub(super) async fn sync_links_tx(
         let target_id = resolve_note_id(&mut **transaction, &title).await?;
 
         sqlx::query(
-            "INSERT OR REPLACE INTO links(source_id, target_title, target_id) VALUES(?, ?, ?)",
+            "INSERT INTO links(source_id, target_title, target_id) VALUES($1, $2, $3) ON CONFLICT(source_id, target_title) DO UPDATE SET target_id = excluded.target_id",
         )
         .bind(source_id)
         .bind(&title)
@@ -100,7 +100,7 @@ pub(super) async fn sync_links_tx(
 
         if let Some(target_id) = target_id {
             sqlx::query(
-                "UPDATE links SET target_id = ? WHERE target_id IS NULL AND target_title = ? COLLATE NOCASE",
+                "UPDATE links SET target_id = $1 WHERE target_id IS NULL AND LOWER(target_title) = LOWER($2)",
             )
             .bind(target_id)
             .bind(&title)
@@ -115,11 +115,11 @@ pub(super) async fn sync_links_tx(
 /// The note a `[[title]]` points to: matched by title or slug, newest first.
 pub(super) async fn resolve_note_id<'e, E>(executor: E, title: &str) -> AppResult<Option<i64>>
 where
-    E: sqlx::Executor<'e, Database = Sqlite>,
+    E: sqlx::Executor<'e, Database = Any>,
 {
     Ok(sqlx::query_scalar(
         "SELECT id FROM contents WHERE kind = 'note' AND deleted_at IS NULL \
-         AND (title = ? COLLATE NOCASE OR slug = ? COLLATE NOCASE) \
+         AND (LOWER(title) = LOWER($1) OR LOWER(slug) = LOWER($2)) \
          ORDER BY updated_at DESC LIMIT 1",
     )
     .bind(title)
@@ -129,14 +129,14 @@ where
 }
 
 pub(in crate::repo) async fn resolve_pending_links(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     target_id: i64,
     title: &str,
     slug: &str,
 ) -> AppResult<()> {
     sqlx::query(
-        "UPDATE links SET target_id = ? WHERE target_id IS NULL \
-         AND (target_title = ? COLLATE NOCASE OR target_title = ? COLLATE NOCASE)",
+        "UPDATE links SET target_id = $1 WHERE target_id IS NULL \
+         AND (LOWER(target_title) = LOWER($2) OR LOWER(target_title) = LOWER($3))",
     )
     .bind(target_id)
     .bind(title)

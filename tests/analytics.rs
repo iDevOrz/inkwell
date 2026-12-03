@@ -16,7 +16,7 @@ async fn public_article_views_are_aggregated_and_filterable() {
     ] {
         sqlx::query(
             "INSERT INTO contents (slug, title, status, author_id, created_at, updated_at)
-             SELECT ?, ?, ?, id, 0, 0 FROM users WHERE username = 'admin'",
+             SELECT $1, $2, $3, id, 0, 0 FROM users WHERE username = 'admin'",
         )
         .bind(slug)
         .bind(title)
@@ -141,7 +141,7 @@ async fn bot_filter_preserves_totals_and_only_admins_receive_recent_ips() {
         .await
         .unwrap();
     assert_eq!(count, 0);
-    let aggregate: i64 = sqlx::query_scalar("SELECT sum(views) FROM article_views")
+    let aggregate: i64 = sqlx::query_scalar("SELECT CAST(sum(views) AS BIGINT) FROM article_views")
         .fetch_one(&app.pool)
         .await
         .unwrap();

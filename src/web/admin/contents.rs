@@ -105,7 +105,7 @@ pub(super) async fn content_list(
 }
 
 pub(super) async fn build_content_counts(
-    pool: &sqlx::SqlitePool,
+    pool: &sqlx::AnyPool,
     kind: &str,
     active: &str,
 ) -> AppResult<Vec<StatusCount>> {

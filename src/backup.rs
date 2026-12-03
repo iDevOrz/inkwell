@@ -11,6 +11,10 @@ use crate::config::Config;
 const DATABASE: &str = "inkwell.db";
 
 pub async fn create(config: &Config, destination: &Path) -> Result<()> {
+    ensure!(
+        !crate::db::is_postgres_url(&config.database_url),
+        "PostgreSQL backups require pg_dump and a separate copy of the uploads directory"
+    );
     let options = SqliteConnectOptions::from_str(&config.database_url)?;
     copy_site(options, &config.uploads_dir(), destination).await
 }

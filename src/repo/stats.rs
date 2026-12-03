@@ -1,9 +1,9 @@
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::error::AppResult;
 use crate::models::Stats;
 
-pub async fn load(pool: &SqlitePool) -> AppResult<Stats> {
+pub async fn load(pool: &AnyPool) -> AppResult<Stats> {
     let posts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM contents WHERE kind = 'post' AND deleted_at IS NULL AND status != 'trash'",
     )

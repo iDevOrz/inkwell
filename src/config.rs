@@ -17,6 +17,7 @@ const MAX_SESSION_DAYS: i64 = 365;
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub database_url: String,
+    pub auto_migrate: bool,
     pub data_dir: PathBuf,
     pub site_url: String,
     pub admin_user: String,
@@ -40,7 +41,9 @@ impl Config {
         let data_dir = var("DATA_DIR").unwrap_or_else(|| "data".to_string());
         let data_dir = PathBuf::from(data_dir);
 
-        let database_url = var("DATABASE_URL").unwrap_or_else(|| default_database_url(&data_dir));
+        let database_url = var("DATABASE_URL")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_database_url(&data_dir));
 
         let bind_addr = var("BIND_ADDR")
             .unwrap_or_else(|| "127.0.0.1:3000".to_string())
@@ -87,6 +90,10 @@ impl Config {
         Ok(Self {
             bind_addr,
             database_url,
+            auto_migrate: var("INKWELL_AUTO_MIGRATE")
+                .as_deref()
+                .map(parse_bool)
+                .unwrap_or(true),
             data_dir,
             site_url,
             admin_user,

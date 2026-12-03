@@ -85,7 +85,7 @@ impl LegacyDatabase {
     }
 
     /// Starts the current release on this database (migrations + seed).
-    async fn upgrade(self) -> (TempDir, SqlitePool) {
+    async fn upgrade(self) -> (TempDir, sqlx::AnyPool) {
         self.pool.close().await;
         let mut config = test_config(self.dir.path());
         config.database_url = format!("sqlite://{}", Self::db_path(self.dir.path()).display());
@@ -94,11 +94,11 @@ impl LegacyDatabase {
     }
 }
 
-async fn scalar_i64(pool: &SqlitePool, sql: &'static str) -> i64 {
+async fn scalar_i64(pool: &sqlx::AnyPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.expect(sql)
 }
 
-async fn scalar_text(pool: &SqlitePool, sql: &'static str) -> String {
+async fn scalar_text(pool: &sqlx::AnyPool, sql: &'static str) -> String {
     sqlx::query_scalar(sql).fetch_one(pool).await.expect(sql)
 }
 

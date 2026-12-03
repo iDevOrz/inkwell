@@ -1,4 +1,4 @@
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::auth::hash_password;
 use crate::config::Config;
@@ -7,7 +7,7 @@ use crate::repo::{content, term, user};
 use crate::settings;
 use crate::util::random_token;
 
-pub async fn run(pool: &SqlitePool, config: &Config) -> AppResult<()> {
+pub async fn run(pool: &AnyPool, config: &Config) -> AppResult<()> {
     settings::ensure_defaults(pool, &config.site_url).await?;
 
     if user::count(pool).await? == 0 {

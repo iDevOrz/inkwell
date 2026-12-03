@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::db::QueryBuilder;
 use serde::Serialize;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool, Transaction};
+use sqlx::{Any, AnyPool, Transaction};
 
 use crate::error::{AppError, AppResult};
 use crate::markdown::{self, WikiTarget};

@@ -1,6 +1,6 @@
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{

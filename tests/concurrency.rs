@@ -142,7 +142,7 @@ async fn concurrent_updates_from_the_same_base_let_exactly_one_win() {
         .filter(|r| r["isError"] == Value::Null)
         .count();
     assert_eq!(winners, 1);
-    let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM revisions WHERE content_id = ?")
+    let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM revisions WHERE content_id = $1")
         .bind(post_id)
         .fetch_one(&app.pool)
         .await
@@ -173,7 +173,7 @@ async fn a_proposal_version_is_applied_at_most_once() {
         .filter(|r| r["isError"] == Value::Null)
         .count();
     assert_eq!(applied, 1);
-    let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM revisions WHERE content_id = ?")
+    let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM revisions WHERE content_id = $1")
         .bind(post_id)
         .fetch_one(&app.pool)
         .await
@@ -191,7 +191,7 @@ async fn concurrent_note_promotions_create_and_link_a_post_once() {
         )
         .await;
     let note_id = note["structuredContent"]["id"].as_i64().expect("note id");
-    let before: i64 = sqlx::query_scalar("SELECT updated_at FROM contents WHERE id = ?")
+    let before: i64 = sqlx::query_scalar("SELECT updated_at FROM contents WHERE id = $1")
         .bind(note_id)
         .fetch_one(&app.pool)
         .await
@@ -204,7 +204,7 @@ async fn concurrent_note_promotions_create_and_link_a_post_once() {
     )
     .await;
     let (linked_post, after): (i64, i64) =
-        sqlx::query_as("SELECT promoted_to_id, updated_at FROM contents WHERE id = ?")
+        sqlx::query_as("SELECT promoted_to_id, updated_at FROM contents WHERE id = $1")
             .bind(note_id)
             .fetch_one(&app.pool)
             .await

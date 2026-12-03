@@ -1,15 +1,15 @@
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Any, AnyPool, Transaction};
 
 use crate::error::{AppError, AppResult};
 use crate::models::{Term, TermWithCount};
 use crate::util::{now_ts, slugify};
 
-pub async fn list(pool: &SqlitePool, kind: &str) -> AppResult<Vec<TermWithCount>> {
+pub async fn list(pool: &AnyPool, kind: &str) -> AppResult<Vec<TermWithCount>> {
     let rows = sqlx::query_as::<_, TermWithCount>(
         "SELECT t.id, t.kind, t.name, t.slug, t.description, t.parent_id, t.created_at, \
                 COUNT(ct.content_id) AS count \
          FROM terms t LEFT JOIN content_terms ct ON ct.term_id = t.id \
-         WHERE t.kind = ? GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
+         WHERE t.kind = $1 GROUP BY t.id ORDER BY LOWER(t.name)",
     )
     .bind(kind)
     .fetch_all(pool)
@@ -17,26 +17,26 @@ pub async fn list(pool: &SqlitePool, kind: &str) -> AppResult<Vec<TermWithCount>
     Ok(rows)
 }
 
-pub async fn list_public(pool: &SqlitePool, kind: &str) -> AppResult<Vec<TermWithCount>> {
+pub async fn list_public(pool: &AnyPool, kind: &str) -> AppResult<Vec<TermWithCount>> {
     Ok(sqlx::query_as::<_, TermWithCount>(
         "SELECT t.id, t.kind, t.name, t.slug, t.description, t.parent_id, t.created_at, \
                 COUNT(DISTINCT c.id) AS count \
          FROM terms t \
          JOIN content_terms ct ON ct.term_id = t.id \
          JOIN contents c ON c.id = ct.content_id \
-         WHERE t.kind = ? AND c.kind = 'post' AND c.status = 'published' \
+         WHERE t.kind = $1 AND c.kind = 'post' AND c.status = 'published' \
            AND c.visibility = 'public' AND c.deleted_at IS NULL \
-         GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
+         GROUP BY t.id ORDER BY LOWER(t.name)",
     )
     .bind(kind)
     .fetch_all(pool)
     .await?)
 }
 
-pub async fn get_by_slug(pool: &SqlitePool, kind: &str, slug: &str) -> AppResult<Option<Term>> {
+pub async fn get_by_slug(pool: &AnyPool, kind: &str, slug: &str) -> AppResult<Option<Term>> {
     Ok(sqlx::query_as::<_, Term>(
         "SELECT id, kind, name, slug, description, parent_id, created_at \
-         FROM terms WHERE kind = ? AND slug = ?",
+         FROM terms WHERE kind = $1 AND slug = $2",
     )
     .bind(kind)
     .bind(slug)
@@ -44,15 +44,11 @@ pub async fn get_by_slug(pool: &SqlitePool, kind: &str, slug: &str) -> AppResult
     .await?)
 }
 
-pub async fn get_public_by_slug(
-    pool: &SqlitePool,
-    kind: &str,
-    slug: &str,
-) -> AppResult<Option<Term>> {
+pub async fn get_public_by_slug(pool: &AnyPool, kind: &str, slug: &str) -> AppResult<Option<Term>> {
     Ok(sqlx::query_as::<_, Term>(
         "SELECT t.id, t.kind, t.name, t.slug, t.description, t.parent_id, t.created_at \
          FROM terms t \
-         WHERE t.kind = ? AND t.slug = ? AND EXISTS ( \
+         WHERE t.kind = $1 AND t.slug = $2 AND EXISTS ( \
              SELECT 1 FROM content_terms ct \
              JOIN contents c ON c.id = ct.content_id \
              WHERE ct.term_id = t.id AND c.kind = 'post' AND c.status = 'published' \
@@ -65,9 +61,9 @@ pub async fn get_public_by_slug(
     .await?)
 }
 
-pub async fn get_by_id(pool: &SqlitePool, id: i64) -> AppResult<Option<Term>> {
+pub async fn get_by_id(pool: &AnyPool, id: i64) -> AppResult<Option<Term>> {
     Ok(sqlx::query_as::<_, Term>(
-        "SELECT id, kind, name, slug, description, parent_id, created_at FROM terms WHERE id = ?",
+        "SELECT id, kind, name, slug, description, parent_id, created_at FROM terms WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
@@ -75,7 +71,7 @@ pub async fn get_by_id(pool: &SqlitePool, id: i64) -> AppResult<Option<Term>> {
 }
 
 pub async fn create(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     kind: &str,
     name: &str,
     slug: Option<&str>,
@@ -94,7 +90,7 @@ pub async fn create(
         .unwrap_or_else(|| slugify(name));
 
     let result = sqlx::query(
-        "INSERT INTO terms(kind, name, slug, description, created_at) VALUES(?, ?, ?, ?, ?)",
+        "INSERT INTO terms(kind, name, slug, description, created_at) VALUES($1, $2, $3, $4, $5)",
     )
     .bind(kind)
     .bind(name)
@@ -116,7 +112,7 @@ pub async fn create(
 }
 
 pub(crate) async fn update(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     term: &Term,
     name: &str,
     slug: Option<&str>,
@@ -134,13 +130,14 @@ pub(crate) async fn update(
     if slug.is_empty() {
         return Err(AppError::bad_request("缩略名不能为空"));
     }
-    let result = sqlx::query("UPDATE terms SET name = ?, slug = ?, description = ? WHERE id = ?")
-        .bind(name)
-        .bind(slug)
-        .bind(description.map(str::trim).filter(|value| !value.is_empty()))
-        .bind(term.id)
-        .execute(pool)
-        .await;
+    let result =
+        sqlx::query("UPDATE terms SET name = $1, slug = $2, description = $3 WHERE id = $4")
+            .bind(name)
+            .bind(slug)
+            .bind(description.map(str::trim).filter(|value| !value.is_empty()))
+            .bind(term.id)
+            .execute(pool)
+            .await;
     match result {
         Ok(result) if result.rows_affected() == 1 => Ok(()),
         Ok(_) => Err(AppError::not_found("分类或标签不存在")),
@@ -151,8 +148,8 @@ pub(crate) async fn update(
     }
 }
 
-pub async fn delete(pool: &SqlitePool, id: i64) -> AppResult<()> {
-    sqlx::query("DELETE FROM terms WHERE id = ?")
+pub async fn delete(pool: &AnyPool, id: i64) -> AppResult<()> {
+    sqlx::query("DELETE FROM terms WHERE id = $1")
         .bind(id)
         .execute(pool)
         .await?;
@@ -160,7 +157,7 @@ pub async fn delete(pool: &SqlitePool, id: i64) -> AppResult<()> {
 }
 
 pub async fn find_or_create_tx(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     kind: &str,
     name: &str,
 ) -> AppResult<Option<Term>> {
@@ -172,7 +169,7 @@ pub async fn find_or_create_tx(
 
     if let Some(term) = sqlx::query_as::<_, Term>(
         "SELECT id, kind, name, slug, description, parent_id, created_at \
-         FROM terms WHERE kind = ? AND (slug = ? OR name = ? COLLATE NOCASE) \
+         FROM terms WHERE kind = $1 AND (slug = $2 OR LOWER(name) = LOWER($3)) \
          ORDER BY id LIMIT 1",
     )
     .bind(kind)
@@ -185,7 +182,7 @@ pub async fn find_or_create_tx(
     }
 
     sqlx::query(
-        "INSERT INTO terms(kind, name, slug, description, created_at) VALUES(?, ?, ?, NULL, ?)",
+        "INSERT INTO terms(kind, name, slug, description, created_at) VALUES($1, $2, $3, NULL, $4)",
     )
     .bind(kind)
     .bind(name)
@@ -196,7 +193,7 @@ pub async fn find_or_create_tx(
 
     let term = sqlx::query_as::<_, Term>(
         "SELECT id, kind, name, slug, description, parent_id, created_at \
-         FROM terms WHERE kind = ? AND slug = ?",
+         FROM terms WHERE kind = $1 AND slug = $2",
     )
     .bind(kind)
     .bind(&slug)
@@ -207,12 +204,12 @@ pub async fn find_or_create_tx(
 }
 
 pub async fn replace_terms_tx(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     content_id: i64,
     category: Option<&str>,
     tags: &[String],
 ) -> AppResult<()> {
-    sqlx::query("DELETE FROM content_terms WHERE content_id = ?")
+    sqlx::query("DELETE FROM content_terms WHERE content_id = $1")
         .bind(content_id)
         .execute(&mut **transaction)
         .await?;
@@ -220,16 +217,18 @@ pub async fn replace_terms_tx(
     if let Some(category) = category.map(str::trim).filter(|value| !value.is_empty())
         && let Some(term) = find_or_create_tx(transaction, "category", category).await?
     {
-        sqlx::query("INSERT OR IGNORE INTO content_terms(content_id, term_id) VALUES(?, ?)")
-            .bind(content_id)
-            .bind(term.id)
-            .execute(&mut **transaction)
-            .await?;
+        sqlx::query(
+            "INSERT INTO content_terms(content_id, term_id) VALUES($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(content_id)
+        .bind(term.id)
+        .execute(&mut **transaction)
+        .await?;
     }
 
     for tag in tags {
         if let Some(term) = find_or_create_tx(transaction, "tag", tag).await? {
-            sqlx::query("INSERT OR IGNORE INTO content_terms(content_id, term_id) VALUES(?, ?)")
+            sqlx::query("INSERT INTO content_terms(content_id, term_id) VALUES($1, $2) ON CONFLICT DO NOTHING")
                 .bind(content_id)
                 .bind(term.id)
                 .execute(&mut **transaction)
@@ -241,12 +240,12 @@ pub async fn replace_terms_tx(
 }
 
 pub async fn set_tags_tx(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     content_id: i64,
     tags: &[String],
 ) -> AppResult<()> {
     sqlx::query(
-        "DELETE FROM content_terms WHERE content_id = ? AND term_id IN \
+        "DELETE FROM content_terms WHERE content_id = $1 AND term_id IN \
          (SELECT id FROM terms WHERE kind = 'tag')",
     )
     .bind(content_id)
@@ -255,7 +254,7 @@ pub async fn set_tags_tx(
 
     for tag in tags {
         if let Some(term) = find_or_create_tx(transaction, "tag", tag).await? {
-            sqlx::query("INSERT OR IGNORE INTO content_terms(content_id, term_id) VALUES(?, ?)")
+            sqlx::query("INSERT INTO content_terms(content_id, term_id) VALUES($1, $2) ON CONFLICT DO NOTHING")
                 .bind(content_id)
                 .bind(term.id)
                 .execute(&mut **transaction)
@@ -266,12 +265,12 @@ pub async fn set_tags_tx(
 }
 
 pub async fn set_category_tx(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     content_id: i64,
     category: Option<&str>,
 ) -> AppResult<()> {
     sqlx::query(
-        "DELETE FROM content_terms WHERE content_id = ? AND term_id IN \
+        "DELETE FROM content_terms WHERE content_id = $1 AND term_id IN \
          (SELECT id FROM terms WHERE kind = 'category')",
     )
     .bind(content_id)
@@ -281,32 +280,31 @@ pub async fn set_category_tx(
     if let Some(category) = category.map(str::trim).filter(|value| !value.is_empty())
         && let Some(term) = find_or_create_tx(transaction, "category", category).await?
     {
-        sqlx::query("INSERT OR IGNORE INTO content_terms(content_id, term_id) VALUES(?, ?)")
-            .bind(content_id)
-            .bind(term.id)
-            .execute(&mut **transaction)
-            .await?;
+        sqlx::query(
+            "INSERT INTO content_terms(content_id, term_id) VALUES($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(content_id)
+        .bind(term.id)
+        .execute(&mut **transaction)
+        .await?;
     }
     Ok(())
 }
 
 pub async fn terms_for_contents(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content_ids: &[i64],
 ) -> AppResult<std::collections::HashMap<i64, Vec<Term>>> {
     if content_ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
 
-    let mut builder = sqlx::QueryBuilder::<Sqlite>::new(
+    let mut builder = crate::db::QueryBuilder::new(
         "SELECT ct.content_id, t.id, t.kind, t.name, t.slug, t.description, t.parent_id, t.created_at \
          FROM content_terms ct JOIN terms t ON t.id = ct.term_id WHERE ct.content_id IN (",
     );
-    let mut separated = builder.separated(", ");
-    for id in content_ids {
-        separated.push_bind(id);
-    }
-    separated.push_unseparated(") ORDER BY t.kind, t.name");
+    builder.push_bind_list(content_ids);
+    builder.push(") ORDER BY t.kind, t.name");
 
     #[derive(sqlx::FromRow)]
     struct Row {

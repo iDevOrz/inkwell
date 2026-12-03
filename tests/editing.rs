@@ -201,7 +201,7 @@ async fn proposals_attach_to_the_same_content_with_immutable_versions() {
 
     let snapshots: Vec<(i64, String)> = sqlx::query_as(
         "SELECT version, body FROM content_proposal_versions \
-         WHERE proposal_id = ? ORDER BY version",
+         WHERE proposal_id = $1 ORDER BY version",
     )
     .bind(proposal_id)
     .fetch_all(&app.pool)
@@ -305,7 +305,7 @@ async fn applying_after_a_concurrent_edit_needs_force_and_records_a_revision() {
             .contains("第二段是新的版本。")
     );
     let latest_revision: i64 = sqlx::query_scalar(
-        "SELECT id FROM revisions WHERE content_id = ? ORDER BY id DESC LIMIT 1",
+        "SELECT id FROM revisions WHERE content_id = $1 ORDER BY id DESC LIMIT 1",
     )
     .bind(post_id)
     .fetch_one(&app.pool)

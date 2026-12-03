@@ -137,7 +137,7 @@ async fn load_analytics(
     let previous_start = start - Days::new(days);
     let article_title = match query.article {
         Some(id) => sqlx::query_scalar::<_, String>(
-            "SELECT title FROM contents WHERE id = ? AND kind = 'post'",
+            "SELECT title FROM contents WHERE id = $1 AND kind = 'post'",
         )
         .bind(id)
         .fetch_optional(&state.db)

@@ -3,7 +3,7 @@
 use super::*;
 
 pub async fn promote_note(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     note_id: i64,
     options: PromoteOptions,
 ) -> AppResult<PromoteResult> {
@@ -106,7 +106,7 @@ pub async fn promote_note(
         Err(error) => {
             // If another request won the race, return the existing promoted post.
             if let Some(existing) =
-                sqlx::query_scalar::<_, i64>("SELECT id FROM contents WHERE source_note_id = ?")
+                sqlx::query_scalar::<_, i64>("SELECT id FROM contents WHERE source_note_id = $1")
                     .bind(note.id)
                     .fetch_optional(pool)
                     .await?
@@ -126,8 +126,8 @@ pub async fn promote_note(
         // Repair a missing backlink left by older versions, without touching
         // the version of a note already linked by a concurrent promotion.
         sqlx::query(
-            "UPDATE contents SET promoted_to_id = ?, updated_at = MAX(?, updated_at + 1) \
-             WHERE id = ? AND promoted_to_id IS NULL AND deleted_at IS NULL AND status != 'trash'",
+            "UPDATE contents SET promoted_to_id = $1, updated_at = MAX($2, updated_at + 1) \
+             WHERE id = $3 AND promoted_to_id IS NULL AND deleted_at IS NULL AND status != 'trash'",
         )
         .bind(post_id)
         .bind(now_ts())

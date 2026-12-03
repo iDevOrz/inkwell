@@ -31,6 +31,20 @@ Compose 配置要求提供 `ADMIN_PASSWORD`，不会使用固定的管理员密�
 
 默认入口为 <http://127.0.0.1:3000>，由 Next.js 渲染公开站点和后台。Rust API 在 Compose 网络内运行，Next.js 经同一入口转发 MCP、媒体、订阅和表单。HTTPS 反向代理继续指向宿主机的这个端口。可用 `INKWELL_PORT` 修改监听端口。
 
+### 从离线镜像包部署
+
+GitHub Actions 的 **Package offline images** 会构建同一提交的 Rust 和 Next.js 镜像。
+根据服务器上的 `uname -m` 选择下载包，`x86_64` 对应 `linux-amd64`，`aarch64` 对应 `linux-arm64`。
+将下载的归档通过 SCP 上传到服务器，再从原有 Compose 项目目录执行：
+
+```bash
+export INKWELL_IMAGE_TAG=镜像包文件名中的完整提交SHA
+docker image load --input /path/to/inkwell-image-bundle.tar.gz
+docker compose -f docker-compose.yml -f compose.offline.yml up -d --no-build --pull never --wait
+```
+
+部署目录需要包含对应提交的两个 Compose 文件，并沿用原来的 `.env`、数据目录和 Compose 项目名。如果之前通过 `-p` 指定过项目名，这次也使用相同的 `-p`。DockPanel 的反向代理继续使用 `INKWELL_PORT` 对应的本机端口。更新会重建容器，可能短暂中断服务。
+
 ### 从已有 Inkwell 部署升级
 
 升级前先备份 `data/`。在生产服务器拉取新版本后，执行上面的启动命令。Compose 会用同一个数据目录启动 Rust，再把原先的入口交给 Next.js。确认首页、文章正文和 canonical、后台登录、上传及 MCP 均通过现有域名访问。由 Typecho 迁入数据请先按[迁移文档](Migration.md)完成导入。

@@ -11,3 +11,6 @@ __pycache__/
 /frontend/.next/
 /frontend/next-env.d.ts
 /frontend/*.tsbuildinfo
+
+.inkwell-deploy.lock
+.inkwell-nginx-workers

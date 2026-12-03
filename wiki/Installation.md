@@ -60,6 +60,44 @@ docker compose -f docker-compose.yml -f compose.rust-fallback.yml up -d --no-dep
 
 Linux bind mount 使用容器 UID 10001。如果目录权限不允许写入，可调整宿主机目录所有者，或使用 Docker named volume。不要为了绕过权限问题将 `data/` 改成全局可读写；应让目录归容器服务 UID 所有。
 
+## PostgreSQL 与单机蓝绿发布
+
+生产环境可以在 `.env` 里配置独立的 PostgreSQL 和蓝绿两套容器共用的上传目录：
+
+```dotenv
+DATABASE_URL=postgresql://inkwell:password@db.example.com/inkwell?sslmode=verify-full
+INKWELL_DATA_DIR=/srv/inkwell/data
+```
+
+数据库账号须能在目标 schema 创建表、索引和函数。目录需要事先创建，由容器 UID 10001 读写。原有部署的 `uploads/` 应位于该目录下，两套容器看到同一份文件。用 `pg_dump` 和上传目录备份保护数据。跨服务器部署另外需要共享文件存储。
+
+### 从 SQLite 迁移
+
+首次切换数据库安排在维护窗口。停掉旧应用的写入和后台任务，用 `inkwell backup <新目录>` 保存 SQLite 和上传文件。用新版本的 `inkwell migrate` 将**备份副本**升级到当前 SQLite schema，保留原库用于切换前恢复。指定副本的 `DATABASE_URL` 和 `DATA_DIR`，避免迁移原库。
+
+用新版本的 `inkwell migrate` 创建空 PostgreSQL schema，先不要启动目标应用。使用 `PGSERVICE` 或 `PGHOST`、`PGDATABASE`、`PGUSER` 等 libpq 配置连接同一个目标库，再执行：
+
+```bash
+python3 scripts/import_sqlite_to_postgres.py /path/to/upgraded-backup/inkwell.db
+```
+
+导入工具要求目标表为空。它在同一事务内复制记录、校验外键并重置主键序列。上传文件随备份迁至共享目录。首次切换后若目标库已接受新写入，恢复原 SQLite 之前需先处理这些新数据。
+
+### 发布和切流
+
+一次性配置 DockPanel 的 Nginx 站点。在现有代理 `location` 中保留代理头等配置，将原有 `proxy_pass` 那一行改为 `include /etc/nginx/inkwell-upstream.inc;`。把原指令写入该 include 文件。脚本支持原站端口 `3000`，蓝、绿槽分别使用 `3100` 和 `3101`。确保 DockPanel 后续保存站点配置时仍会使用这条 include。先执行 `nginx -t` 验证这次配置改动，再重载 Nginx。
+
+解包对应提交的镜像后，从固定的部署目录运行以下命令。需要 Docker、Python 3、curl、flock 和重载 Nginx 的 sudo 权限。
+
+```bash
+docker image load --input /path/to/inkwell-image-bundle.tar.gz
+scripts/deploy_blue_green.sh migrate blue <完整提交SHA>
+scripts/deploy_blue_green.sh stage blue <完整提交SHA>
+scripts/deploy_blue_green.sh switch blue
+```
+
+后续在未接流量的槽部署新版本，每次先显式迁移、再启动和切流。数据库结构变更要兼容当前线上版本，删除或重命名字段应在旧版本及其回滚窗口结束后另行发布。阶段启动会验证健康端点和首页。切流后检查公网首页、登录、上传和 MCP。蓝绿槽已经运行时，可以再次 `switch` 切回上一槽。确认放弃该次回滚窗口后，执行 `scripts/deploy_blue_green.sh retire <旧槽>` 清理旧容器，脚本会阻止清理仍接流量或尚未排空的槽。首次切换前的旧 Compose 实例需要单独停用。
+
 ## 反向代理与代理头
 
 将 `SITE_URL` 设为浏览器访问的外部地址。HTTPS 部署时使用 `https://`，Inkwell 会据此默认启用 Secure Cookie。
@@ -82,7 +120,8 @@ TRUST_PROXY_HEADERS=true
 |---|---|---|
 | `BIND_ADDR` | `127.0.0.1:3000` | 监听地址；Docker 镜像内为 `0.0.0.0:3000` |
 | `DATA_DIR` | `./data` | SQLite 数据库和上传文件目录 |
-| `DATABASE_URL` | `sqlite://<DATA_DIR>/inkwell.db` | 数据库连接串；旧版本留下的 `typecho.db` 会继续被使用 |
+| `DATABASE_URL` | `sqlite://<DATA_DIR>/inkwell.db` | 支持 SQLite 和 PostgreSQL；默认复用已有的 `typecho.db` |
+| `INKWELL_AUTO_MIGRATE` | `true` | 蓝绿 PostgreSQL 部署设为 `false`，改用 `inkwell migrate` 显式迁移 |
 | `SITE_URL` | `http://127.0.0.1:3000` | 对外站点地址 |
 | `ADMIN_USER` | `admin` | 首次启动创建的用户名 |
 | `ADMIN_PASSWORD` | 随机生成 | 首次启动的管理员密码 |

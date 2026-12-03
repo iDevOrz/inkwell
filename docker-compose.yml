@@ -3,6 +3,7 @@ services:
     build: .
     container_name: inkwell
     environment:
+      DATABASE_URL: "${DATABASE_URL:-}"
       SITE_URL: "${SITE_URL:-http://localhost:3000}"
       ADMIN_USER: "${ADMIN_USER:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"

@@ -1,0 +1,10 @@
+services:
+  inkwell:
+    container_name: inkwell-${INKWELL_SLOT:?Set INKWELL_SLOT to blue or green}
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL to the shared PostgreSQL database}"
+      INKWELL_AUTO_MIGRATE: "false"
+    stop_grace_period: 60s
+
+  frontend:
+    stop_grace_period: 60s

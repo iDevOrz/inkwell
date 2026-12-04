@@ -27,7 +27,6 @@ jobs:
       MCP_TOKEN_SCOPES: read
       SITE_URL: http://127.0.0.1:38080
       INKWELL_PORT: "38080"
-      INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-offline-data
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,6 +38,8 @@ jobs:
             | gzip -1 > "$IMAGE_BUNDLE"
 
       - name: Verify deployment from the bundle
+        env:
+          INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-offline-data
         run: |
           offline() { docker compose -f docker-compose.yml -f compose.offline.yml "$@"; }
           cleanup() {

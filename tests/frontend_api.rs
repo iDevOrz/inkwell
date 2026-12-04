@@ -58,3 +58,47 @@ async fn admin_read_models_require_staff_and_disable_caching() {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
 }
+
+#[tokio::test]
+async fn proposal_diff_read_model_emits_equal_del_and_add_lines() {
+    let app = TestApp::new().await;
+    let editor = app.session_for("editor").await;
+    let created = app
+        .tool(
+            "content_create",
+            serde_json::json!({
+                "kind": "post",
+                "title": "Diff contract",
+                "body": "first\nold line\nlast",
+                "status": "draft",
+            }),
+        )
+        .await;
+    let post_id = created["structuredContent"]["id"].as_i64().unwrap();
+    let proposal = app
+        .tool(
+            "proposal_create",
+            serde_json::json!({
+                "content_id": post_id,
+                "body": "first\nnew line\nlast",
+            }),
+        )
+        .await;
+    let proposal_id = proposal["structuredContent"]["id"].as_i64().unwrap();
+
+    let response = app
+        .get(
+            &format!("/api/admin/content/posts/{post_id}/proposals/{proposal_id}"),
+            Some(&editor),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
+    let kinds: Vec<&str> = body["data"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, vec!["equal", "del", "add", "equal"]);
+}

@@ -128,10 +128,10 @@ async fn load_analytics(
     query: AnalyticsQuery,
     show_visits: bool,
 ) -> AppResult<AnalyticsData> {
-    let days = match query.days {
-        Some(days @ (7 | 30 | 90)) => days,
-        _ => 30,
-    };
+    let days = query
+        .days
+        .filter(|days| matches!(days, 7 | 30 | 90))
+        .unwrap_or(30);
     let end = Utc::now().with_timezone(&ctx.site.timezone()).date_naive();
     let start = end - Days::new(days - 1);
     let previous_start = start - Days::new(days);

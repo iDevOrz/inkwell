@@ -56,11 +56,11 @@ pub async fn get(pool: &AnyPool, id: i64) -> AppResult<Option<Media>> {
 pub async fn is_publicly_referenced(pool: &AnyPool, storage_key: &str) -> AppResult<bool> {
     let url_path = format!("/media/{storage_key}");
     let referenced: i64 = sqlx::query_scalar(
-        "SELECT CAST(EXISTS(SELECT 1 FROM contents c \
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM contents c \
              WHERE c.kind IN ('post', 'page') AND c.status = 'published' \
                AND c.visibility = 'public' AND c.deleted_at IS NULL \
                AND replace(c.body, $1, '') <> c.body \
-         ) AS BIGINT)",
+         ) THEN 1 ELSE 0 END",
     )
     .bind(url_path)
     .fetch_one(pool)

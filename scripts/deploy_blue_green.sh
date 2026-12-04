@@ -50,7 +50,7 @@ fi
 
 export INKWELL_SLOT=$slot INKWELL_PORT=$port INKWELL_IMAGE_TAG=${3:-unused}
 compose() {
-    docker compose -p "inkwell-$slot" -f docker-compose.yml -f compose.offline.yml -f compose.blue-green.yml "$@"
+    docker compose -p "inkwell-$slot" -f compose.source.yml -f compose.offline.yml -f compose.blue-green.yml "$@"
 }
 
 check_stack_config() {

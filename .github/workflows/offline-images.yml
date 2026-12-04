@@ -33,7 +33,7 @@ jobs:
 
       - name: Build and package both images
         run: |
-          docker compose -f docker-compose.yml -f compose.offline.yml build
+          docker compose -f compose.source.yml -f compose.offline.yml build
           docker image save "inkwell-backend:$INKWELL_IMAGE_TAG" "inkwell-frontend:$INKWELL_IMAGE_TAG" \
             | gzip -1 > "$IMAGE_BUNDLE"
 
@@ -41,7 +41,7 @@ jobs:
         env:
           INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-offline-data
         run: |
-          offline() { docker compose -f docker-compose.yml -f compose.offline.yml "$@"; }
+          offline() { docker compose -f compose.source.yml -f compose.offline.yml "$@"; }
           cleanup() {
             offline logs
             offline down

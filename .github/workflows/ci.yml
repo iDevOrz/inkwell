@@ -96,6 +96,8 @@ jobs:
         run: cargo "+$MSRV" check --locked --all-targets
 
   docker-build:
+    env:
+      COMPOSE_FILE: compose.source.yml
     name: Verify Docker image builds
     runs-on: ubuntu-latest
     steps:
@@ -121,7 +123,7 @@ jobs:
           INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-ci-data
         run: |
           sudo install -d -m 0700 -o 10001 "$INKWELL_DATA_DIR"
-          fallback() { docker compose -f docker-compose.yml -f compose.rust-fallback.yml "$@"; }
+          fallback() { docker compose -f compose.source.yml -f compose.rust-fallback.yml "$@"; }
           cleanup() {
             docker compose logs
             fallback down

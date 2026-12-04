@@ -40,7 +40,7 @@ GitHub Actions 的 **Package offline images** 会构建同一提交的 Rust 和 
 ```bash
 export INKWELL_IMAGE_TAG=镜像包文件名中的完整提交SHA
 docker image load --input /path/to/inkwell-image-bundle.tar.gz
-docker compose -f docker-compose.yml -f compose.offline.yml up -d --no-build --pull never --wait
+docker compose -f compose.source.yml -f compose.offline.yml up -d --no-build --pull never --wait
 ```
 
 部署目录需要包含对应提交的两个 Compose 文件，并沿用原来的 `.env`、数据目录和 Compose 项目名。如果之前通过 `-p` 指定过项目名，这次也使用相同的 `-p`。DockPanel 的反向代理继续使用 `INKWELL_PORT` 对应的本机端口。更新会重建容器，可能短暂中断服务。
@@ -53,7 +53,7 @@ docker compose -f docker-compose.yml -f compose.offline.yml up -d --no-build --p
 
 ```bash
 docker compose stop frontend
-docker compose -f docker-compose.yml -f compose.rust-fallback.yml up -d --no-deps --wait inkwell
+docker compose -f compose.source.yml -f compose.rust-fallback.yml up -d --no-deps --wait inkwell
 ```
 
 恢复 Next.js 时运行 `docker compose up -d --wait`。两种入口共用 SQLite、媒体和会话数据。

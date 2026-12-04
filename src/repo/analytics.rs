@@ -158,10 +158,14 @@ pub async fn report(
     .fetch_all(&mut *tx)
     .await?;
     let articles = sqlx::query_as(
-        "SELECT c.id, c.title, CAST(SUM(v.views) AS BIGINT) AS views FROM article_views v
-         JOIN contents c ON c.id = v.content_id
-         WHERE v.day BETWEEN $1 AND $2
-         GROUP BY c.id HAVING SUM(CASE $3 WHEN 'bots' THEN v.bot_views WHEN 'readers' THEN v.views - v.bot_views ELSE v.views END) > 0 ORDER BY views DESC, c.id LIMIT 10",
+        "WITH traffic AS (
+             SELECT content_id, CASE $3 WHEN 'bots' THEN bot_views
+                 WHEN 'readers' THEN views - bot_views ELSE views END AS visits
+             FROM article_views WHERE day BETWEEN $1 AND $2
+         )
+         SELECT c.id, c.title, CAST(SUM(t.visits) AS BIGINT) AS views
+         FROM traffic t JOIN contents c ON c.id = t.content_id
+         GROUP BY c.id HAVING SUM(t.visits) > 0 ORDER BY views DESC, c.id LIMIT 10",
     )
     .bind(start.to_string())
     .bind(end.to_string())

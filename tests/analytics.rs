@@ -117,6 +117,7 @@ async fn bot_filter_preserves_totals_and_only_admins_receive_recent_ips() {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         let value: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(value["data"]["total"], total);
+        assert_eq!(value["data"]["articles"][0]["views"], total);
         let visits = value["data"]["recent_visits"].as_array().unwrap();
         assert_eq!(visits.len(), total as usize);
         if filter == "readers" {

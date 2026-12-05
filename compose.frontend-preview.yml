@@ -1,6 +1,8 @@
 services:
   inkwell-preview-api:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.build
     environment:
       SITE_URL: ${PREVIEW_SITE_URL:-http://127.0.0.1:38084}
       ADMIN_USER: ${PREVIEW_ADMIN_USER:-admin}
@@ -14,7 +16,9 @@ services:
       timeout: 3s
       retries: 5
   inkwell-preview-frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.build
     environment:
       INKWELL_API_ORIGIN: http://inkwell-preview-api:3000
     ports:

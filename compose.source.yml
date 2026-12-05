@@ -1,6 +1,8 @@
 services:
   inkwell:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.build
     container_name: inkwell
     environment:
       DATABASE_URL: "${DATABASE_URL:-}"
@@ -24,6 +26,7 @@ services:
   frontend:
     build:
       context: ./frontend
+      dockerfile: Dockerfile.build
       args:
         INKWELL_API_ORIGIN: http://inkwell:3000
     environment:

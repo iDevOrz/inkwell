@@ -45,6 +45,17 @@ docker compose -f compose.source.yml -f compose.offline.yml up -d --no-build --p
 
 部署目录需要包含对应提交的两个 Compose 文件，并沿用原来的 `.env`、数据目录和 Compose 项目名。如果之前通过 `-p` 指定过项目名，这次也使用相同的 `-p`。DockPanel 的反向代理继续使用 `INKWELL_PORT` 对应的本机端口。更新会重建容器，可能短暂中断服务。
 
+### 用 DockPanel Git Deploy 部署 Actions 镜像
+
+`release/git-deploy` 的根目录与 `frontend/` 各有一个只含 `FROM` 的生产 Dockerfile。两个 Git Deploy 分别使用这两个构建目录，Dockerfile 路径都填 `Dockerfile`，容器端口都填 `3000`。后端添加持久路径 `/app/data` 并设置 `SITE_URL`，前端绑定博客域名和 HTTPS。若面板启用自动检测，后端的 Pre-build Command 选 `cargo build --release`，前端选 `npm ci`。DockPanel 使用仓库自带的 Dockerfile 时，这两个值仅用于选择构建方式。
+
+1. 从 **Package offline images** 下载目标源码提交及服务器架构对应的归档。在 GitHub Actions 的产物详情中取得该归档的 SHA-256。生产 Dockerfile 中的标签必须与源码提交一致。
+2. 将归档上传到服务器。在含本次发布 Dockerfile 的检出目录中，运行 `bash scripts/import_git_deploy_images.sh /path/to/bundle.tar.gz SHA256`。脚本校验归档、两个镜像的版本和架构，再导入本机 Docker。服务器需要 Bash、Python 3、sha256sum 和 Docker。
+3. 依次部署后端与前端。离线包的 Next.js 转发规则在 CI 中编译为 `http://inkwell:3000`。前端的运行时环境也应设置 `INKWELL_API_ORIGIN=http://inkwell:3000`。让两个容器加入同一个用户自定义网络，后端的网络别名须包含 `inkwell`。若使用独立 Git Deploy，容器重新创建后需要恢复该网络连接。
+4. 经公网验证 `/healthz` 和首页。更新时先构建和验证新源码的镜像包，再将两个生产 Dockerfile 中的完整提交 SHA 一起更新，导入对应归档后触发部署。保留上一版镜像和数据备份供回退。
+
+源码 Compose 和 Actions 通过 `Dockerfile.build` 编译应用。发布分支的默认 Dockerfile 只引用 `localhost/` 下的版本化镜像，缺包时部署失败，避免生产主机回退到源码编译。
+
 ### 从已有 Inkwell 部署升级
 
 升级前先备份 `data/`。在生产服务器拉取新版本后，执行上面的启动命令。Compose 会用同一个数据目录启动 Rust，再把原先的入口交给 Next.js。确认首页、文章正文和 canonical、后台登录、上传及 MCP 均通过现有域名访问。由 Typecho 迁入数据请先按[迁移文档](Migration.md)完成导入。

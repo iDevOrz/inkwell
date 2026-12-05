@@ -3,7 +3,7 @@ name: Package offline images
 on:
   workflow_dispatch:
   push:
-    branches: [codex/offline-image-deploy]
+    branches: [codex/offline-image-deploy, release/git-deploy]
 
 permissions:
   contents: read

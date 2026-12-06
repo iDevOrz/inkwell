@@ -222,7 +222,8 @@ pub async fn article_json(
         "footer_text": site.footer_text,
         "published_label": post.published_label,
         "reading_minutes": post.reading_minutes,
-        "categories": post.categories,
+        // Older frontend images read this field during a rolling deployment.
+        "categories": [],
         "tags": post.tags,
         "has_mermaid": post.has_mermaid,
         "headings": headings,

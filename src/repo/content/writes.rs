@@ -105,7 +105,13 @@ async fn insert_content(
         Err(error) => return Err(error.into()),
     };
 
-    term::replace_terms_tx(&mut transaction, id, input.category.as_deref(), &input.tags).await?;
+    term::set_tags_tx(
+        &mut transaction,
+        id,
+        Some(&input.tags),
+        input.category.as_deref(),
+    )
+    .await?;
     sync_links_tx(&mut transaction, id, &input.body).await?;
     revision::insert_tx(
         &mut transaction,
@@ -292,12 +298,13 @@ async fn update_content(
         return Err(AppError::conflict("内容已被其他人修改，请重新读取后再提交"));
     }
 
-    if let Some(tags) = &patch.tags {
-        term::set_tags_tx(&mut transaction, id, tags).await?;
-    }
-    if let Some(category) = &patch.category {
-        term::set_category_tx(&mut transaction, id, Some(category)).await?;
-    }
+    term::set_tags_tx(
+        &mut transaction,
+        id,
+        patch.tags.as_deref(),
+        patch.category.as_deref(),
+    )
+    .await?;
     if body != current.body {
         sync_links_tx(&mut transaction, id, &body).await?;
     }

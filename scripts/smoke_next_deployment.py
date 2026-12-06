@@ -6,7 +6,7 @@ import os
 import re
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 from uuid import uuid4
 
@@ -36,6 +36,7 @@ def main():
     home = request("/")
     assert b"/_next/" in home and b"/archives/hello-inkwell" in home
     request("/archives/nonexistent-deployment-smoke", status=404)
+    assert b"/archives/hello-inkwell" in request("/tags/" + quote("开始"))
 
     login = request("/admin/login")
     token = re.search(rb'name="csrf" value="([^"]+)"', login)

@@ -47,7 +47,6 @@ pub fn definitions() -> Value {
                 "status": {"type": "string"},
                 "visibility": {"type": "string", "enum": ["public", "private"]},
                 "tags": {"type": "array", "items": {"type": "string"}},
-                "category": {"type": "string"},
                 "review_status": {"type": "string", "enum": ["none", "pending", "approved", "changes_requested"]},
                 "allow_comments": {"type": "boolean", "default": true}
             }),
@@ -65,7 +64,6 @@ pub fn definitions() -> Value {
                 "status": {"type": "string"},
                 "visibility": {"type": "string", "enum": ["public", "private"]},
                 "tags": {"type": "array", "items": {"type": "string"}},
-                "category": {"type": "string"},
                 "review_status": {"type": "string", "enum": ["none", "pending", "approved", "changes_requested"]},
                 "review_notes": {"type": "string"},
                 "allow_comments": {"type": "boolean"},
@@ -129,8 +127,7 @@ pub fn definitions() -> Value {
                 "body": {"type": "string"},
                 "slug": {"type": "string"},
                 "status": {"type": "string", "enum": ["inbox", "developing", "evergreen", "archived"]},
-                "tags": {"type": "array", "items": {"type": "string"}},
-                "category": {"type": "string"}
+                "tags": {"type": "array", "items": {"type": "string"}}
             }),
             &["title", "body"],
         ),
@@ -144,7 +141,6 @@ pub fn definitions() -> Value {
                 "slug": {"type": "string"},
                 "status": {"type": "string", "enum": ["inbox", "developing", "evergreen", "archived", "trash"]},
                 "tags": {"type": "array", "items": {"type": "string"}},
-                "category": {"type": "string"},
                 "review_status": {"type": "string", "enum": ["none", "pending", "approved", "changes_requested"]},
                 "review_notes": {"type": "string"},
                 "expected_updated_at": {"type": "integer"}

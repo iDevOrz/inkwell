@@ -7,7 +7,7 @@ use sqlx::{Any, AnyPool, Transaction};
 use crate::error::{AppError, AppResult};
 use crate::markdown::{self, WikiTarget};
 use crate::models::{
-    Content, ContentSummary, ContentView, KINDS, LinkView, REVIEW_STATUSES, Term, TimelinePost,
+    Content, ContentSummary, ContentView, KINDS, LinkView, REVIEW_STATUSES, TimelinePost,
     VISIBILITIES, default_status, is_valid_status, kind_label,
 };
 use crate::util::{format_date, format_datetime, like_pattern, now_ts, slugify, truncate_chars};
@@ -111,6 +111,7 @@ pub struct ContentInput {
     pub review_status: Option<String>,
     pub review_notes: Option<String>,
     pub allow_comments: Option<bool>,
+    /// Compatibility input from older clients. Stored as a tag.
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub author_id: i64,
@@ -129,6 +130,7 @@ pub struct ContentPatch {
     pub review_status: Option<String>,
     pub review_notes: Option<String>,
     pub allow_comments: Option<bool>,
+    /// Compatibility input from older clients. Stored as a tag.
     pub category: Option<String>,
     pub tags: Option<Vec<String>>,
     pub actor: String,

@@ -175,12 +175,12 @@ async fn publishing_a_reference_makes_media_public_until_unpublished() {
     let public = app.get(&media_uri, None).await;
     assert_eq!(public.status(), StatusCode::OK);
     assert_eq!(public.headers()[header::CACHE_CONTROL], "public, no-cache");
-    for uri in [
-        format!("/tags/{SECRET_TERM}"),
-        format!("/categories/{SECRET_TERM}"),
-    ] {
-        assert_eq!(app.get(&uri, None).await.status(), StatusCode::OK, "{uri}");
-    }
+    assert_eq!(
+        app.get(&format!("/tags/{SECRET_TERM}"), None)
+            .await
+            .status(),
+        StatusCode::OK
+    );
 
     content::update(
         &app.pool,

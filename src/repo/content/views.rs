@@ -28,8 +28,6 @@ pub async fn get_view(
     let author_name = author_name(pool, content.author_id).await?;
     let terms = term::terms_for_contents(pool, &[id]).await?;
     let terms = terms.get(&id).cloned().unwrap_or_default();
-    let (categories, tags): (Vec<Term>, Vec<Term>) =
-        terms.into_iter().partition(|term| term.kind == "category");
 
     let wiki = build_wiki_map(pool, id, for_admin).await?;
     let (html, headings) = if content.kind == "post" {
@@ -84,8 +82,7 @@ pub async fn get_view(
     Ok(ContentView {
         content,
         author_name,
-        categories,
-        tags,
+        tags: terms,
         html,
         headings,
         excerpt_text,

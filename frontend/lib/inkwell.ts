@@ -25,7 +25,6 @@ type Article = {
   footer_text: string;
   published_label: string;
   reading_minutes: number;
-  categories: Term[];
   tags: Term[];
   has_mermaid: boolean;
   headings: Heading[];

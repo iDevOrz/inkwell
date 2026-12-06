@@ -226,12 +226,7 @@ async fn edit_model(
 ) -> AppResult<EditTemplate> {
     let ctx = admin_ctx(state, session, kind_path, notice, error.clone()).await?;
     let site = ctx.site.clone();
-    let categories = term::list(&state.db, "category")
-        .await?
-        .into_iter()
-        .map(|term| term.term)
-        .collect();
-    let all_tags = term::list(&state.db, "tag")
+    let all_tags = term::list(&state.db)
         .await?
         .into_iter()
         .map(|term| term.term)
@@ -299,7 +294,6 @@ async fn edit_model(
         is_new: item.is_none(),
         item,
         form,
-        categories,
         all_tags,
         statuses,
         visibilities,
@@ -325,7 +319,10 @@ fn editor_json(model: &EditTemplate) -> serde_json::Value {
     }));
     json!({
         "heading": model.kind_label, "id": model.content_id, "item": item, "form": model.form,
-        "categories": model.categories, "tags": model.all_tags,
+        "categories": [],
+        "tags": model.all_tags.iter().map(|tag| json!({
+            "id": tag.id, "name": tag.name, "input_value": format_tag_name(&tag.name),
+        })).collect::<Vec<_>>(),
         "statuses": model.statuses, "visibilities": model.visibilities, "reviews": model.reviews,
         "revisions": model.revisions, "proposals": model.proposals, "promoted": model.promoted,
         "source_note": model.source_note,
@@ -359,15 +356,10 @@ fn form_from_view(view: &crate::models::ContentView, timezone_offset: i32) -> Co
         review_status: view.content.review_status.clone(),
         review_notes: view.content.review_notes.clone().unwrap_or_default(),
         allow_comments: view.content.allow_comments != 0,
-        category: view
-            .categories
-            .first()
-            .map(|term| term.slug.clone())
-            .unwrap_or_default(),
         tags: view
             .tags
             .iter()
-            .map(|term| term.name.clone())
+            .map(|term| format_tag_name(&term.name))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -399,7 +391,6 @@ pub(super) fn form_from_submission(form: &ContentForm, kind: &str) -> ContentFor
             .unwrap_or_else(|| "none".to_string()),
         review_notes: form.review_notes.clone().unwrap_or_default(),
         allow_comments: form.allow_comments.is_some(),
-        category: form.category.clone().unwrap_or_default(),
         tags: form.tags.clone().unwrap_or_default(),
     }
 }
@@ -427,17 +418,38 @@ pub(super) fn resolved_status(kind: &str, form: &ContentForm) -> (String, String
     (status, review_status)
 }
 
+fn format_tag_name(name: &str) -> String {
+    if name.contains([',', '，', '"']) {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    } else {
+        name.to_string()
+    }
+}
+
 pub(super) fn parse_tags(value: Option<&str>) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut name = String::new();
+    let mut quoted = false;
+    let mut chars = value.unwrap_or("").chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                name.push('"');
+            }
+            '"' if quoted => quoted = false,
+            '"' if name.trim().is_empty() => quoted = true,
+            ',' | '，' if !quoted => names.push(std::mem::take(&mut name)),
+            _ => name.push(character),
+        }
+    }
+    names.push(name);
+
     let mut seen = HashSet::new();
-    value
-        .unwrap_or("")
-        .split([',', '，'])
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .filter_map(|value| {
-            let value = value.to_string();
-            seen.insert(value.clone()).then_some(value)
-        })
+    names
+        .into_iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && seen.insert(value.clone()))
         .collect()
 }
 
@@ -526,7 +538,7 @@ pub(super) async fn content_create(
             .clone()
             .filter(|value| !value.trim().is_empty()),
         allow_comments: Some(form.allow_comments.is_some()),
-        category: Some(form.category.clone().unwrap_or_default()),
+        category: form.category.clone(),
         tags: parse_tags(form.tags.as_deref()),
         author_id: session.user.id,
         actor: format!("human:{}", session.user.id),
@@ -590,7 +602,7 @@ pub(super) async fn content_update(
         review_status: Some(review_status),
         review_notes: Some(form.review_notes.clone().unwrap_or_default()),
         allow_comments: Some(form.allow_comments.is_some()),
-        category: Some(form.category.clone().unwrap_or_default()),
+        category: form.category.clone(),
         tags: Some(parse_tags(form.tags.as_deref())),
         actor: format!("human:{}", session.user.id),
         expected_updated_at: form.expected_updated_at,

@@ -143,7 +143,6 @@ pub struct ContentFormView {
     pub review_status: String,
     pub review_notes: String,
     pub allow_comments: bool,
-    pub category: String,
     pub tags: String,
 }
 
@@ -167,7 +166,6 @@ impl ContentFormView {
             review_status: "none".to_string(),
             review_notes: String::new(),
             allow_comments: true,
-            category: String::new(),
             tags: String::new(),
         }
     }
@@ -328,7 +326,6 @@ pub struct EditTemplate {
     pub is_new: bool,
     pub item: Option<ContentView>,
     pub form: ContentFormView,
-    pub categories: Vec<Term>,
     pub all_tags: Vec<Term>,
     pub statuses: Vec<StatusOption>,
     pub visibilities: Vec<StatusOption>,
@@ -397,15 +394,21 @@ pub struct CommentsTemplate {
     pub counts: Vec<StatusCount>,
 }
 
+#[derive(Default, serde::Serialize)]
+pub struct TagEditor {
+    pub id: Option<i64>,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "admin/terms.html")]
 pub struct TermsTemplate {
     pub ctx: AdminCtx,
-    pub kind: String,
-    pub heading: String,
     pub terms: Vec<TermWithCount>,
-    pub editing: Option<Term>,
-    pub error: Option<String>,
+    pub editor: Option<TagEditor>,
+    pub editor_error: Option<String>,
 }
 
 #[derive(Template)]

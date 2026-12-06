@@ -3,6 +3,7 @@ const rust = process.env.INKWELL_API_ORIGIN ?? "http://127.0.0.1:38082";
 const rustRoutes = [
   "/api/:path*",
   "/comments/:path*",
+  "/categories/:path*",
   "/media/:path*",
   "/static/:path*",
   "/timeline/more",

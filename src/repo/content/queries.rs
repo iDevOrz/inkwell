@@ -264,9 +264,6 @@ pub async fn hydrate(
     let mut summaries = Vec::with_capacity(contents.len());
     for content in contents {
         let content_terms = terms.get(&content.id).cloned().unwrap_or_default();
-        let (categories, tags): (Vec<Term>, Vec<Term>) = content_terms
-            .into_iter()
-            .partition(|term| term.kind == "category");
         let excerpt_text = content
             .excerpt
             .clone()
@@ -286,8 +283,7 @@ pub async fn hydrate(
                 .unwrap_or_else(|| "未知作者".to_string()),
             published_label: format_date(published_ts, timezone_offset, "%Y-%m-%d"),
             updated_label: format_datetime(content.updated_at, timezone_offset),
-            categories,
-            tags,
+            tags: content_terms,
             excerpt_text,
             promoted_id,
             promoted_slug,

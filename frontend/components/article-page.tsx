@@ -40,7 +40,6 @@ export async function articlePage({ params, searchParams }: Props, kind: "articl
             <div className="mt-4 flex flex-wrap gap-3 text-sm text-muted-foreground">
               <time>{data.published_label}</time>
               <span>{data.reading_minutes} 分钟阅读</span>
-              {data.categories.map(({ id, name, slug }) => <a key={id} href={"/categories/" + encodeURIComponent(slug)}>{name}</a>)}
               {data.tags.map(({ id, name, slug }) => <a key={id} href={"/tags/" + encodeURIComponent(slug)}>#{name}</a>)}
             </div>
           </header>

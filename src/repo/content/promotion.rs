@@ -24,15 +24,7 @@ pub async fn promote_note(
         if options.sync {
             let terms = term::terms_for_contents(pool, &[note.id]).await?;
             let terms = terms.get(&note.id).cloned().unwrap_or_default();
-            let tags: Vec<String> = terms
-                .iter()
-                .filter(|term| term.kind == "tag")
-                .map(|term| term.name.clone())
-                .collect();
-            let category = terms
-                .iter()
-                .find(|term| term.kind == "category")
-                .map(|term| term.name.clone());
+            let tags: Vec<String> = terms.iter().map(|term| term.name.clone()).collect();
             update_with_publish_permission(
                 pool,
                 post.id,
@@ -41,7 +33,6 @@ pub async fn promote_note(
                     body: Some(note.body.clone()),
                     excerpt: note.excerpt.clone(),
                     tags: Some(tags),
-                    category: Some(category.unwrap_or_default()),
                     actor: options.actor,
                     revision_note: Some("从笔记同步".to_string()),
                     ..Default::default()
@@ -67,15 +58,7 @@ pub async fn promote_note(
     }
     let terms = term::terms_for_contents(pool, &[note.id]).await?;
     let terms = terms.get(&note.id).cloned().unwrap_or_default();
-    let tags: Vec<String> = terms
-        .iter()
-        .filter(|term| term.kind == "tag")
-        .map(|term| term.name.clone())
-        .collect();
-    let category = terms
-        .iter()
-        .find(|term| term.kind == "category")
-        .map(|term| term.name.clone());
+    let tags: Vec<String> = terms.iter().map(|term| term.name.clone()).collect();
 
     let title = options.title.unwrap_or_else(|| note.title.clone());
     let result = super::writes::create_with_promotion(
@@ -91,7 +74,7 @@ pub async fn promote_note(
             review_status: Some(note.review_status.clone()),
             review_notes: note.review_notes.clone(),
             allow_comments: Some(note.allow_comments != 0),
-            category,
+            category: None,
             tags,
             author_id: note.author_id,
             actor: options.actor,

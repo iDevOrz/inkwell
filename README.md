@@ -21,7 +21,7 @@ Around the time the “rewrite everything in Rust” trend became popular, I dec
 
 ## Features
 
-- **Blog:** posts, pages, categories, tags, search, archives, and comment moderation
+- **Blog:** posts, pages, tags, search, archives, and comment moderation
 - **Private notes:** inbox and evergreen workflows, wiki links, backlinks, and promotion to posts
 - **AI collaboration:** MCP tools, inline annotations, reviewable content proposals, previews, and diffs; publishing stays under human control by default
 - **Writing:** Markdown, server-side syntax highlighting, Mermaid diagrams, split-view editing, and live preview

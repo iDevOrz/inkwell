@@ -176,6 +176,46 @@ body.admin {
   padding: 1.5rem 2rem 3rem;
 }
 
+.admin-content--wide {
+  width: 100%;
+}
+
+.tag-table {
+  overflow-x: auto;
+}
+
+.tag-table .table {
+  min-width: 28rem;
+}
+
+.tag-table .tag-empty {
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.tag-editor {
+  position: fixed;
+  inset: 0;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  padding: 1.5rem;
+  overflow-y: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.2);
+}
+
+.tag-editor::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.tag-editor .form-actions {
+  justify-content: flex-end;
+}
+
 .panel {
   margin-bottom: 1rem;
   padding: 1.25rem;

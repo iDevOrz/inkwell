@@ -284,7 +284,6 @@ pub struct TimelinePost {
 pub struct ContentSummary {
     pub content: Content,
     pub author_name: String,
-    pub categories: Vec<Term>,
     pub tags: Vec<Term>,
     pub excerpt_text: String,
     pub published_label: String,
@@ -307,7 +306,6 @@ pub struct LinkView {
 pub struct ContentView {
     pub content: Content,
     pub author_name: String,
-    pub categories: Vec<Term>,
     pub tags: Vec<Term>,
     pub html: String,
     #[serde(skip)]

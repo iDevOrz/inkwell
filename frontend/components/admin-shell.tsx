@@ -12,7 +12,7 @@ const items = [
   ["/admin/pages", "页面", FileText],
   ["/admin/notes", "笔记", Notebook],
   ["/admin/review", "内容审阅", ClipboardList],
-  ["/admin/terms", "分类与标签", Tag],
+  ["/admin/terms", "标签", Tag],
   ["/admin/comments", "评论", MessageSquare],
   ["/admin/media", "媒体", Image],
 ] as const;

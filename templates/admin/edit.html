@@ -73,14 +73,6 @@
       <label class="field">缩略名
         <input type="text" name="slug" value="{{ form.slug }}" placeholder="留空自动生成">
       </label>
-      <label class="field">分类
-        <select name="category">
-          <option value="">无分类</option>
-          {% for category in categories %}
-            <option value="{{ category.slug }}" {% if form.category == category.slug %}selected{% endif %}>{{ category.name }}</option>
-          {% endfor %}
-        </select>
-      </label>
     </div>
 
     <label class="field">摘要

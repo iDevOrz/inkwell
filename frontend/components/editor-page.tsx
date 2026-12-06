@@ -14,11 +14,10 @@ type Editor = {
   item: { author: string; created: string; updated: string; published: string; url: string; backlinks: Link[]; outgoing: Link[] } | null;
   form: {
     title: string; body: string; slug: string; expected_updated_at: number | null; excerpt: string;
-    published_at: string; page_order: string; custom_fields: string; tags: string; category: string;
+    published_at: string; page_order: string; custom_fields: string; tags: string;
     status: string; visibility: string; review_status: string; review_notes: string; allow_comments: boolean;
   };
-  categories: { id: number; slug: string; name: string }[];
-  tags: { id: number; name: string }[];
+  tags: { id: number; name: string; input_value?: string }[];
   statuses: Option[];
   visibilities: Option[];
   reviews: Option[];
@@ -49,16 +48,10 @@ export async function EditorPage({ kind, id, searchParams }: {
             {f.expected_updated_at != null && <input type="hidden" name="expected_updated_at" value={f.expected_updated_at} />}
             <Field label="标题" name="title" defaultValue={f.title} required />
             <div className="grid gap-2"><h2 className="text-sm font-medium">正文</h2><MarkdownEditor initial={f.body} /></div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="缩略名" name="slug" defaultValue={f.slug} placeholder="留空自动生成" />
-              <SelectField label="分类" name="category" defaultValue={f.category}>
-                <option value="">无分类</option>
-                {data.categories.map((category) => <option key={category.id} value={category.slug}>{category.name}</option>)}
-              </SelectField>
-            </div>
+            <Field label="缩略名" name="slug" defaultValue={f.slug} placeholder="留空自动生成" />
             <Field label="摘要" name="excerpt" defaultValue={f.excerpt} multiline={3} />
-            <Field label="标签" name="tags" defaultValue={f.tags} hint="用逗号分隔。" list="editor-tags" />
-            <datalist id="editor-tags">{data.tags.map((tag) => <option value={tag.name} key={tag.id} />)}</datalist>
+            <Field label="标签" name="tags" defaultValue={f.tags} hint="用逗号分隔。名称有逗号时，用双引号括起来。" list="editor-tags" />
+            <datalist id="editor-tags">{data.tags.map((tag) => <option value={tag.input_value ?? tag.name} key={tag.id} />)}</datalist>
             <div className="grid gap-4 sm:grid-cols-3">
               <Options label="状态" name="status" value={f.status} items={data.statuses.filter((option) => option.value !== "trash")} />
               <Options label="可见性" name="visibility" value={f.visibility} items={data.visibilities} />

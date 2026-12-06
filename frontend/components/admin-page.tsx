@@ -18,13 +18,15 @@ export async function resource<T>(name: string, searchParams?: Search, returnPat
   );
 }
 
-export function AdminPage({ context, title, children }: {
+export function AdminPage({ context, title, children, fullWidth, actions }: {
   context: AdminContext & { notice?: string | null; error?: string | null };
   title: string;
   children: React.ReactNode;
+  fullWidth?: boolean;
+  actions?: React.ReactNode;
 }) {
-  return <AdminShell site={context.site_title} user={context.user} csrf={context.csrf} sidebarOpen={context.sidebarOpen} title={title}>
-    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5 px-4 py-6 sm:px-7">
+  return <AdminShell site={context.site_title} user={context.user} csrf={context.csrf} sidebarOpen={context.sidebarOpen} title={title} actions={actions}>
+    <div className={`mx-auto w-full min-w-0 space-y-5 px-4 py-6 sm:px-7 ${fullWidth ? "" : "max-w-6xl"}`}>
       {context.notice && <p role="status">{context.notice}</p>}
       {context.error && <p role="alert" className="text-destructive">{context.error}</p>}
       {children}

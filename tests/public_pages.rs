@@ -77,20 +77,15 @@ async fn month_archive_lists_posts_and_rejects_invalid_months() {
 }
 
 #[tokio::test]
-async fn seeded_category_and_tag_pages_list_the_welcome_post() {
+async fn seeded_tag_page_lists_the_welcome_post() {
     let app = TestApp::new().await;
-    for uri in [
-        "/categories/uncategorized".to_string(),
-        format!("/tags/{}", path_segment("开始")),
-    ] {
-        let (status, html) = app.page(&uri, None).await;
-        assert_eq!(status, 200, "{uri}");
-        assert!(html.contains(WELCOME_TITLE), "{uri}");
+    let path = format!("/tags/{}", path_segment("开始"));
+    let (status, html) = app.page(&path, None).await;
+    assert_eq!(status, 200);
+    assert!(html.contains(WELCOME_TITLE));
+    for path in ["/categories/uncategorized", "/tags/does-not-exist"] {
+        assert_eq!(app.get(path, None).await.status(), StatusCode::NOT_FOUND);
     }
-    assert_eq!(
-        app.get("/tags/does-not-exist", None).await.status(),
-        StatusCode::NOT_FOUND
-    );
 }
 
 #[tokio::test]

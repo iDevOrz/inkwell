@@ -155,14 +155,7 @@ pub async fn sitemap(State(state): State<AppState>) -> AppResult<Response> {
         ));
     }
 
-    for term in term::list_public(&state.db, "category").await? {
-        urls.push(format!(
-            "<url><loc>{}/categories/{}</loc></url>",
-            xml_escape(&site.site_url),
-            xml_escape(&path_segment(&term.term.slug))
-        ));
-    }
-    for term in term::list_public(&state.db, "tag").await? {
+    for term in term::list_public(&state.db).await? {
         urls.push(format!(
             "<url><loc>{}/tags/{}</loc></url>",
             xml_escape(&site.site_url),

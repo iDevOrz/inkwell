@@ -136,7 +136,6 @@ pub struct CommentActionForm {
 pub struct TermForm {
     #[serde(rename = "_csrf")]
     pub csrf: Option<String>,
-    pub kind: String,
     pub name: String,
     pub slug: Option<String>,
     pub description: Option<String>,

@@ -252,3 +252,10 @@ document.querySelector(".analytics-targets")?.addEventListener("pointerdown", (e
     }
   });
 })();
+
+const tagEditor = document.querySelector("dialog[data-tag-editor]");
+if (tagEditor && typeof tagEditor.showModal === "function") {
+  tagEditor.removeAttribute("open");
+  tagEditor.showModal();
+  tagEditor.addEventListener("cancel", () => window.location.assign("/admin/terms"));
+}

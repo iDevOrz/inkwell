@@ -329,9 +329,56 @@ async fn annotations_can_be_created_answered_resolved_and_reopened() {
 }
 
 #[tokio::test]
-async fn terms_can_be_created_and_deleted() {
+async fn tag_names_containing_delimiters_survive_an_editor_round_trip() {
     let app = TestApp::new().await;
     let admin = app.session_for("admin").await;
+    let created = submit_post(
+        &app,
+        &admin,
+        "/admin/posts",
+        &[
+            ("tags", r#""代码, 数学"，"引号""示例""", 普通"#),
+            ("category", ""),
+        ],
+    )
+    .await;
+    assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    let path = location(&created);
+    let id: i64 = path.split('/').nth(3).unwrap().parse().unwrap();
+
+    let data = app
+        .get(&format!("/api/admin/content/posts/{id}/edit"), Some(&admin))
+        .await;
+    assert_eq!(data.status(), StatusCode::OK);
+    let editor: serde_json::Value = serde_json::from_str(&body_string(data).await).unwrap();
+    let tags = editor["data"]["form"]["tags"].as_str().unwrap();
+    let saved = submit_post(
+        &app,
+        &admin,
+        &format!("/admin/posts/{id}"),
+        &[("body", "再编辑一次"), ("tags", tags), ("category", "")],
+    )
+    .await;
+    assert_eq!(saved.status(), StatusCode::SEE_OTHER);
+    let terms = inkwell::repo::term::terms_for_contents(&app.pool, &[id])
+        .await
+        .unwrap();
+    let mut names: Vec<_> = terms[&id].iter().map(|tag| tag.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["代码, 数学", "引号\"示例\"", "普通"]);
+}
+
+#[tokio::test]
+async fn tags_can_be_created_edited_and_deleted() {
+    let app = TestApp::new().await;
+    let admin = app.session_for("admin").await;
+
+    let (_, list) = app.page("/admin/terms", Some(&admin)).await;
+    assert!(list.contains("标签列表"));
+    assert!(!list.contains("<dialog"));
+    let (_, editor) = app.page("/admin/terms?status=new", Some(&admin)).await;
+    assert!(editor.contains("<dialog"));
+    assert!(editor.contains("新建标签"));
 
     let created = app
         .post_form(
@@ -339,21 +386,24 @@ async fn terms_can_be_created_and_deleted() {
             Some(&admin),
             &[
                 ("_csrf", &admin.csrf),
-                ("kind", "tag"),
                 ("name", "新标签"),
                 ("slug", "new-tag"),
             ],
         )
         .await;
     assert!(location(&created).ends_with("notice=created"));
-    let (_, html) = app.page("/admin/terms?status=tag", Some(&admin)).await;
+    let (_, html) = app.page("/admin/terms", Some(&admin)).await;
     assert!(html.contains("新标签"));
 
     let invalid = app
         .post_form(
             "/admin/terms",
             Some(&admin),
-            &[("_csrf", &admin.csrf), ("kind", "tag"), ("name", " ")],
+            &[
+                ("_csrf", &admin.csrf),
+                ("name", " "),
+                ("description", "保留提交内容"),
+            ],
         )
         .await;
     assert_eq!(
@@ -361,17 +411,19 @@ async fn terms_can_be_created_and_deleted() {
         StatusCode::OK,
         "re-rendered with an error"
     );
+    let error = body_string(invalid).await;
+    assert!(error.contains("<dialog"));
+    assert!(error.contains("名称不能为空"));
+    assert!(error.contains("保留提交内容"));
 
     let term_id: i64 = sqlx::query_scalar("SELECT id FROM terms WHERE slug = 'new-tag'")
         .fetch_one(&app.pool)
         .await
         .expect("term");
     let (_, edit) = app
-        .page(
-            &format!("/admin/terms?status=tag&edit={term_id}"),
-            Some(&admin),
-        )
+        .page(&format!("/admin/terms?edit={term_id}"), Some(&admin))
         .await;
+    assert!(edit.contains("<dialog"));
     assert!(edit.contains("编辑标签"));
     let saved = app
         .post_form(
@@ -379,7 +431,6 @@ async fn terms_can_be_created_and_deleted() {
             Some(&admin),
             &[
                 ("_csrf", &admin.csrf),
-                ("kind", "tag"),
                 ("name", "修改后的标签"),
                 ("slug", ""),
                 ("description", "新的描述"),

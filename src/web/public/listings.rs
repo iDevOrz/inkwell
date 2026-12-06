@@ -1,60 +1,31 @@
-//! Category, tag, search and date archive listings.
+//! Tag, search and date archive listings.
 
 use super::*;
 
-pub async fn category(
+pub async fn legacy_category(
     State(state): State<AppState>,
     OptionalUser(session): OptionalUser,
     Path(slug): Path<String>,
-    Query(query): Query<ListQuery>,
     axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
-    let (notice, error) = query_messages(&query);
-    let ctx = PublicCtx::load(
-        &state,
-        session.as_ref(),
-        &format!("/categories/{slug}"),
-        notice,
-        error,
-    )
-    .await?;
-    let site = ctx.site.clone();
-    let Some(term) = term::get_public_by_slug(&state.db, "category", &slug).await? else {
-        return not_found_page(&state, session.as_ref(), &format!("/categories/{slug}")).await;
-    };
-
-    let page = query.page.unwrap_or(1).max(1);
-    let filter = content::ContentFilter {
-        kind: Some("post".to_string()),
-        status: Some("published".to_string()),
-        term_id: Some(term.id),
-        limit: site.page_size,
-        offset: (page - 1).saturating_mul(site.page_size),
-        ..Default::default()
-    };
-    let (posts, total) = content::list(&state.db, &filter, site.timezone_offset).await?;
-    let pagination = Pagination::build(
-        &format!("/categories/{slug}"),
-        None,
-        page,
-        total,
-        site.page_size,
-    );
-
-    let template = ListTemplate {
-        ctx,
-        heading: term.name.clone(),
-        subheading: term.description.clone(),
-        posts,
-        timeline: Vec::new(),
-        timeline_more: None,
-        pagination,
-        feed_url: "/feed.xml".to_string(),
-        canonical: format!("{}/categories/{}", site.site_url, slug),
-        search_query: None,
-        is_home: false,
-    };
-    listing_response(template, uri.path().starts_with("/api/public/"))
+    if let Some(tag_slug) = term::migrated_category_slug(&state.db, &slug).await?
+        && term::get_public_by_slug(&state.db, &tag_slug)
+            .await?
+            .is_some()
+    {
+        let prefix = if uri.path().starts_with("/api/public/") {
+            "/api/public/tags/"
+        } else {
+            "/tags/"
+        };
+        let mut target = format!("{prefix}{}", crate::util::path_segment(&tag_slug));
+        if let Some(query) = uri.query() {
+            target.push('?');
+            target.push_str(query);
+        }
+        return Ok(axum::response::Redirect::permanent(&target).into_response());
+    }
+    not_found_page(&state, session.as_ref(), uri.path()).await
 }
 
 pub async fn tag(
@@ -74,7 +45,7 @@ pub async fn tag(
     )
     .await?;
     let site = ctx.site.clone();
-    let Some(term) = term::get_public_by_slug(&state.db, "tag", &slug).await? else {
+    let Some(term) = term::get_public_by_slug(&state.db, &slug).await? else {
         return not_found_page(&state, session.as_ref(), &format!("/tags/{slug}")).await;
     };
 

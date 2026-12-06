@@ -1,47 +1,59 @@
+import Link from "next/link";
+import { Plus } from "lucide-react";
 import { AdminPage, resource, type Search } from "@/components/admin-page";
 import { ConfirmForm } from "@/components/confirm-form";
-import { Field } from "@/components/form-fields";
+import { TagEditorDialog, type TagEditor } from "@/components/tag-editor-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-export const metadata = { title: "分类与标签 · Inkwell" };
-type Term = { id: number; name: string; slug: string; description: string | null };
-type Terms = { kind: "category" | "tag"; terms: { term: Term; count: number }[]; editing: Term | null };
+export const metadata = { title: "标签 · Inkwell" };
+type Tag = { id: number; name: string; slug: string; description: string | null };
+type Tags = { terms: { term: Tag; count: number }[]; editor: TagEditor | null };
 
 export default async function Page({ searchParams }: { searchParams: Search }) {
-  const context = await resource<Terms>("terms", searchParams);
-  const { kind, terms, editing } = context.data;
+  const context = await resource<Tags>("terms", searchParams);
+  const { terms, editor } = context.data;
   const path = "/admin/terms";
-  const filtered = path + "?status=" + kind;
-  const label = kind === "category" ? "分类" : "标签";
-  return <AdminPage context={context} title="分类与标签">
-    <nav className="flex gap-2" aria-label="类型">
-      <Button variant={kind === "category" ? "secondary" : "ghost"} asChild><a href={path + "?status=category"}>分类</a></Button>
-      <Button variant={kind === "tag" ? "secondary" : "ghost"} asChild><a href={path + "?status=tag"}>标签</a></Button>
-    </nav>
-    <Card>
-      <CardHeader><CardTitle>{editing ? "编辑" : "新建"}{label}</CardTitle></CardHeader>
-      <CardContent>
-        <form method="post" action={editing ? path + "/" + editing.id : path} className="grid max-w-xl gap-4">
-          <input type="hidden" name="_csrf" value={context.csrf} />
-          <input type="hidden" name="kind" value={kind} />
-          <Field label="名称" name="name" defaultValue={editing?.name} required />
-          <Field label="缩略名" name="slug" defaultValue={editing?.slug} />
-          <Field label="描述" name="description" defaultValue={editing?.description ?? ""} multiline={2} />
-          <div className="flex gap-2"><Button type="submit">保存</Button>{editing && <Button variant="outline" asChild><a href={filtered}>取消</a></Button>}</div>
-        </form>
-      </CardContent>
-    </Card>
-    <Card><CardContent>
-      <ul className="divide-y divide-border">
-        {terms.map(({ term, count }) => <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={term.id}>
-          <div><p className="font-medium">{term.name} <span className="text-sm text-muted-foreground">{count} 篇</span></p><p className="text-sm text-muted-foreground">{term.slug}</p></div>
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" asChild><a href={filtered + "&edit=" + term.id}>编辑</a></Button>
-            <ConfirmForm csrf={context.csrf} path={path + "/" + term.id + "/delete"} label="删除" message={"删除此" + label + "？"} />
-          </div>
-        </li>)}
-      </ul>
-    </CardContent></Card>
+
+  return <AdminPage context={context} title="标签" fullWidth actions={
+    <Button asChild size="sm">
+      <Link href={path + "?status=new"} aria-haspopup="dialog" scroll={false}>
+        <Plus aria-hidden="true" />新建标签
+      </Link>
+    </Button>
+  }>
+    <div className="overflow-x-auto rounded-lg border border-border bg-card text-card-foreground">
+      <table className="w-full min-w-[30rem] text-left text-sm" aria-label="标签列表">
+        <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+          <tr>
+            <th scope="col" className="px-4 py-3 font-medium">名称</th>
+            <th scope="col" className="px-4 py-3 font-medium">缩略名</th>
+            <th scope="col" className="w-px whitespace-nowrap px-4 py-3 text-right font-medium">内容数</th>
+            <th scope="col" className="w-px px-4 py-3 text-right font-medium">操作</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {terms.map(({ term, count }) => <tr key={term.id} className="hover:bg-muted/30">
+            <th scope="row" className="px-4 py-3 align-middle font-medium">
+              <span className="break-all">{term.name}</span>
+              {term.description && <p className="mt-1 whitespace-pre-wrap break-words font-normal text-muted-foreground">{term.description}</p>}
+            </th>
+            <td className="break-all px-4 py-3 text-muted-foreground">{term.slug}</td>
+            <td className="px-4 py-3 text-right tabular-nums">{count}</td>
+            <td className="px-4 py-3">
+              <div className="flex items-center justify-end gap-1">
+                <Button variant="ghost" size="sm" asChild>
+                  <Link href={path + "?edit=" + term.id} aria-label={"编辑 " + term.name} aria-haspopup="dialog" scroll={false}>编辑</Link>
+                </Button>
+                <ConfirmForm csrf={context.csrf} path={path + "/" + term.id + "/delete"} label="删除" message={`删除「${term.name}」？使用此标签的内容也会移除这个标签。`} />
+              </div>
+            </td>
+          </tr>)}
+          {terms.length === 0 && <tr>
+            <td colSpan={4} className="px-4 py-16 text-center text-muted-foreground">还没有标签</td>
+          </tr>}
+        </tbody>
+      </table>
+    </div>
+    {editor && <TagEditorDialog key={editor.id ?? "new"} editor={editor} csrf={context.csrf} />}
   </AdminPage>;
 }

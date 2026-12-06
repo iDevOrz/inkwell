@@ -36,17 +36,33 @@ type Article = {
   newer: ArticleLink | null;
 };
 
-export type Day = { label: string; views: number };
+export type Day = { label: string; views: number; covered: boolean; today: boolean };
 export type Traffic = "readers" | "all" | "bots";
 type Report = {
   traffic: Traffic;
   timezone_offset: number;
-  recent_visits: { id: number; visited_at: number; title: string; source: string; ip: string | null; is_bot: boolean }[] | null;
+  recent_visits: {
+    id: number;
+    visited_at: number;
+    title: string;
+    source: string;
+    ip: string | null;
+    is_bot: boolean;
+    browser: string | null;
+    platform: string | null;
+    device: string | null;
+  }[] | null;
   days: number;
   article: number | null;
   article_title: string;
+  tag: number | null;
+  tags: Pick<Term, "id" | "name">[];
   total: number;
-  change: string | null;
+  complete_change: number | null;
+  first_day: string | null;
+  active_articles: number;
+  attributed_views: number;
+  clients: { dimension: "browser" | "platform" | "device"; label: string; views: number }[];
   chart: Day[];
   articles: { id: number; title: string; views: number }[];
   sources: { source: string; views: number }[];

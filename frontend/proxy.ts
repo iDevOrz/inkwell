@@ -9,6 +9,8 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
     const prefetch = request.headers.get("purpose") === "prefetch" || request.headers.has("sec-purpose");
     if (match && request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
       const view = new URL("/api/public/articles/" + match[1] + "/view", origin);
+      const utmSource = request.nextUrl.searchParams.get("utm_source");
+      if (utmSource && /^[A-Za-z0-9._-]{1,80}$/.test(utmSource)) view.searchParams.set("utm_source", utmSource);
       const headers = new Headers();
       for (const field of ["cookie", "referer", "user-agent"]) {
         const value = request.headers.get(field);

@@ -147,6 +147,10 @@ impl TestApp {
         Self::build(|_| {}).await
     }
 
+    pub async fn with_trusted_proxy() -> Self {
+        Self::build(|config| config.trust_proxy_headers = true).await
+    }
+
     /// Uses a WAL-mode database file with a real connection pool instead of
     /// the single-connection in-memory database, so concurrent requests
     /// actually overlap as they do in production.

@@ -1949,7 +1949,7 @@ html.dark .editor-page {
 .analytics {
   display: grid;
   gap: 1rem;
-  max-width: 1100px;
+  width: 100%;
 }
 
 .analytics-card {

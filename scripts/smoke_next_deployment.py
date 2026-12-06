@@ -5,6 +5,7 @@ import json
 import os
 import re
 from http.cookiejar import CookieJar
+from time import sleep
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import HTTPCookieProcessor, Request, build_opener
@@ -15,12 +16,12 @@ def main():
     base = os.environ["SITE_URL"].rstrip("/")
     client = build_opener(HTTPCookieProcessor(CookieJar()))
 
-    def request(path, data=None, headers=None, status=200):
+    def request(path, data=None, headers=None, status=200, opener=None):
         if isinstance(data, dict):
             data = urlencode(data).encode()
         req = Request(base + path, data=data, headers=headers or {})
         try:
-            response = client.open(req, timeout=15)
+            response = (opener or client).open(req, timeout=15)
         except HTTPError as error:
             response = error
         with response:
@@ -69,6 +70,30 @@ def main():
     assert b'rel="canonical" href="' + canonical + b'"' in article
     assert canonical in request("/sitemap.xml")
 
+    anonymous = build_opener()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0.0.0",
+        "Referer": "https://analytics.example/article?private=1",
+        "X-Forwarded-For": "203.0.113.15",
+    }
+    request("/archives/" + slug, headers=headers, opener=anonymous)
+    request("/archives/" + slug + "?utm_source=newsletter", headers=headers, opener=anonymous)
+    analytics_path = "/api/admin/analytics?article=" + post[1].decode()
+    for _ in range(30):
+        analytics = json.loads(request(analytics_path))["data"]
+        if analytics["total"] >= 2:
+            break
+        sleep(0.2)
+    assert analytics["total"] == 2, analytics["total"]
+    assert {row["source"] for row in analytics["sources"]} == {":utm:newsletter", "analytics.example"}
+    assert any(row["dimension"] == "browser" and row["label"] == "Chrome" and row["views"] == 2
+               for row in analytics["clients"])
+    assert "浏览器与设备".encode() in request("/admin/analytics")
+    trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS") == "true"
+    trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes", "on")
+    expected_ip = "203.0.113.15" if trusted_front and trusted_back else None
+    assert all(visit["ip"] == expected_ip for visit in analytics["recent_visits"])
+
     boundary = "deployment-smoke-" + uuid4().hex
     filename = slug + ".png"
     # A tiny PNG is enough to verify multipart forwarding and public media reads.
@@ -93,7 +118,7 @@ def main():
         "Authorization": "Bearer " + os.environ["MCP_TOKEN"],
     }))
     assert any(tool["name"] == "content_get" for tool in result["result"]["tools"])
-    print("Verified SSR, canonical, 404, login, publishing, upload, media, and MCP.")
+    print("Verified SSR, canonical, 404, login, publishing, analytics, upload, media, and MCP.")
 
 
 if __name__ == "__main__":

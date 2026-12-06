@@ -1,26 +1,40 @@
 //! Single post and page views.
 
 use super::*;
-use axum::http::{Method, header::REFERER};
+use axum::{
+    extract::RawQuery,
+    http::{Method, header::REFERER},
+};
 use url::Url;
 
-fn source_domain(headers: &HeaderMap, site_url: &str) -> String {
+fn visit_source(headers: &HeaderMap, site_url: &str, query: Option<&str>) -> String {
+    let utm = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find_map(|(key, value)| (key == "utm_source").then_some(value));
+    if let Some(source) = utm
+        && !source.is_empty()
+        && source.len() <= 80
+        && source
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+    {
+        return format!(":utm:{}", source.to_ascii_lowercase());
+    }
     let Some(source) = headers
         .get(REFERER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| Url::parse(value).ok())
         .filter(|url| matches!(url.scheme(), "http" | "https"))
     else {
-        return String::new();
+        return ":unknown".to_string();
     };
-
     let site = Url::parse(site_url).ok();
-    let site_host = site.as_ref().and_then(Url::host_str);
-    source
-        .host_str()
-        .filter(|host| Some(*host) != site_host && host.len() <= 253)
-        .unwrap_or_default()
-        .to_string()
+    match source.host_str() {
+        Some(host) if Some(host) == site.as_ref().and_then(Url::host_str) => {
+            ":internal".to_string()
+        }
+        Some(host) if host.len() <= 253 => host.to_string(),
+        _ => ":unknown".to_string(),
+    }
 }
 
 /// Drafts and private content are visible only to back-office roles.
@@ -32,7 +46,7 @@ pub async fn post(
     State(state): State<AppState>,
     OptionalUser(session): OptionalUser,
     Path(slug): Path<String>,
-    Query(query): Query<ListQuery>,
+    (Query(query), RawQuery(raw_query)): (Query<ListQuery>, RawQuery),
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     method: Method,
     headers: HeaderMap,
@@ -110,7 +124,15 @@ pub async fn post(
             .is_some_and(AuthSession::can_manage_content)
     {
         let ip = client_ip(&headers, peer, state.config.trust_proxy_headers);
-        record_article_view(&state, &site, content_row.id, &headers, Some(&ip)).await;
+        record_article_view(
+            &state,
+            &site,
+            content_row.id,
+            &headers,
+            raw_query.as_deref(),
+            Some(&ip),
+        )
+        .await;
     }
     Ok(response)
 }
@@ -241,6 +263,7 @@ pub async fn article_view(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     OptionalUser(session): OptionalUser,
+    RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
 ) -> AppResult<StatusCode> {
     if session
@@ -259,7 +282,15 @@ pub async fn article_view(
         } else {
             None
         };
-        record_article_view(&state, &site, row.id, &headers, ip.as_deref()).await;
+        record_article_view(
+            &state,
+            &site,
+            row.id,
+            &headers,
+            raw_query.as_deref(),
+            ip.as_deref(),
+        )
+        .await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -269,27 +300,17 @@ async fn record_article_view(
     site: &crate::settings::SiteSettings,
     id: i64,
     headers: &HeaderMap,
+    query: Option<&str>,
     ip: Option<&str>,
 ) {
     let day = chrono::Utc::now()
         .with_timezone(&site.timezone())
         .date_naive();
-    let source = source_domain(headers, &site.site_url);
-    let agent = user_agent(headers).unwrap_or_default().to_ascii_lowercase();
-    let is_bot = [
-        "bot",
-        "crawler",
-        "spider",
-        "slurp",
-        "headlesschrome",
-        "curl/",
-        "wget/",
-        "python-urllib/",
-    ]
-    .iter()
-    .any(|marker| agent.contains(marker));
+    let source = visit_source(headers, &site.site_url, query);
+    let agent = user_agent(headers).unwrap_or_default();
+    let client = crate::repo::analytics::Client::from_user_agent(&agent);
     if let Err(error) =
-        crate::repo::analytics::record(&state.db, day, id, &source, ip, is_bot).await
+        crate::repo::analytics::record(&state.db, day, id, &source, ip, client).await
     {
         tracing::warn!(%error, "article view aggregation failed");
     }

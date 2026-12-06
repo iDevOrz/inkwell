@@ -1,2 +1,2 @@
 # DockPanel uses the verified Actions frontend runtime staged on this host.
-FROM localhost/inkwell-frontend:runtime-a8d7175a7fc1e88b7497e943caf32acf18d3f164
+FROM localhost/inkwell-frontend:runtime-021c1a12ed8c233958d7c1fa85e5f64bf11df566

@@ -41,7 +41,10 @@ pub fn router(state: AppState) -> Router {
         .route("/tags/{slug}", get(public::tag))
         .route("/archive/{year}/{month}", get(public::archive))
         .route("/search", get(public::search))
-        .route("/api/public/categories/{slug}", get(public::legacy_category))
+        .route(
+            "/api/public/categories/{slug}",
+            get(public::legacy_category),
+        )
         .route("/api/public/tags/{slug}", get(public::tag))
         .route("/api/public/archive/{year}/{month}", get(public::archive))
         .route("/api/public/search", get(public::search))

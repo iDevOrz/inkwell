@@ -179,7 +179,7 @@ async fn load_analytics(
 ) -> AppResult<AnalyticsData> {
     let days = query
         .days
-        .filter(|days| [7, 30, 90].contains(days))
+        .filter(|days| matches!(days, 7 | 30 | 90))
         .unwrap_or(30);
     let end = Utc::now().with_timezone(&ctx.site.timezone()).date_naive();
     let start = end - Days::new(days - 1);

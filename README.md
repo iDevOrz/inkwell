@@ -26,7 +26,7 @@ Around the time the “rewrite everything in Rust” trend became popular, I dec
 - **AI collaboration:** MCP tools, inline annotations, reviewable content proposals, previews, and diffs; publishing stays under human control by default
 - **Writing:** Markdown, server-side syntax highlighting, Mermaid diagrams, split-view editing, and live preview
 - **Publishing:** RSS, Atom, sitemap, and Open Graph metadata
-- **Self-hosted:** Rust application, SQLite, and local media storage with no frontend build pipeline
+- **Self-hosted:** Rust backend, Next.js frontend (with built-in Askama SSR fallback), SQLite or PostgreSQL, and local media storage
 - **Themes:** Light, Dark, and System
 
 ## Documentation
@@ -42,6 +42,6 @@ See the [project wiki](wiki/Home.md) for detailed documentation:
 
 ## Tech stack
 
-Rust · Axum · Askama · SQLite · MCP
+Rust · Axum · Next.js · Askama · SQLite / PostgreSQL · MCP
 
 Inkwell is inspired by Typecho's data model, but does not support Typecho themes or plugins.

@@ -50,7 +50,7 @@ export async function DiffPage({ kind, id, entry, mode, searchParams }: {
       <CardHeader><CardTitle>正文差异</CardTitle></CardHeader>
       <CardContent className="overflow-auto">
         <table className="w-full font-mono text-xs" aria-label="逐行差异"><tbody>
-          {data.lines.map((line, i) => <tr key={i} className={line.kind === "insert" ? "bg-emerald-500/15" : line.kind === "delete" ? "bg-red-500/15" : ""}>
+          {data.lines.map((line, i) => <tr key={i} className={line.kind === "add" ? "bg-emerald-500/15" : line.kind === "del" ? "bg-red-500/15" : ""}>
             <td className="w-9 px-1 text-right text-muted-foreground">{line.old_no}</td>
             <td className="w-9 px-1 text-right text-muted-foreground">{line.new_no}</td>
             <td className="whitespace-pre px-2">{line.text}</td>

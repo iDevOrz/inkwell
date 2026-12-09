@@ -11,7 +11,7 @@ services:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
       MCP_TOKEN: "${MCP_TOKEN:-}"
       MCP_TOKEN_SCOPES: "${MCP_TOKEN_SCOPES:-read,write,review}"
-      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-false}"
+      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-true}"
       RUST_LOG: "${RUST_LOG:-inkwell=info,tower_http=info}"
     volumes:
       - "${INKWELL_DATA_DIR:-./data}:/app/data"
@@ -31,7 +31,7 @@ services:
         INKWELL_API_ORIGIN: http://inkwell:3000
     environment:
       INKWELL_API_ORIGIN: http://inkwell:3000
-      INKWELL_TRUST_PROXY_HEADERS: "${INKWELL_TRUST_PROXY_HEADERS:-false}"
+      INKWELL_TRUST_PROXY_HEADERS: "${INKWELL_TRUST_PROXY_HEADERS:-true}"
     ports:
       - "127.0.0.1:${INKWELL_PORT:-3000}:3000"
     depends_on:

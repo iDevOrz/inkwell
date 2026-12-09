@@ -89,8 +89,8 @@ def main():
     assert any(row["dimension"] == "browser" and row["label"] == "Chrome" and row["views"] == 2
                for row in analytics["clients"])
     assert "浏览器与设备".encode() in request("/admin/analytics")
-    trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS") == "true"
-    trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes", "on")
+    trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS", "true").lower() in ("1", "true", "yes", "on")
+    trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "true").lower() in ("1", "true", "yes", "on")
     expected_ip = "203.0.113.15" if trusted_front and trusted_back else None
     assert all(visit["ip"] == expected_ip for visit in analytics["recent_visits"])
 

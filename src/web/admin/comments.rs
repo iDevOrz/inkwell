@@ -6,6 +6,7 @@ pub(super) async fn comments_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let status_filter = query
         .status
@@ -23,9 +24,14 @@ pub(super) async fn comments_page(
     .await?;
     let site = ctx.site.clone();
     let page_size = 20;
-    let (rows, total) =
-        comment::list_admin(&state.db, &status_filter, page_size, (page - 1) * page_size).await?;
-    let comments = rows
+    let (rows, total) = comment::list_admin(
+        &state.db,
+        &status_filter,
+        page_size,
+        (page - 1).saturating_mul(page_size),
+    )
+    .await?;
+    let comments: Vec<_> = rows
         .iter()
         .map(|row| CommentAdminView::from_row(row, site.timezone_offset))
         .collect();
@@ -43,6 +49,14 @@ pub(super) async fn comments_page(
         page_size,
     );
 
+    if uri.path() == "/api/admin/comments" {
+        return Ok(frontend_response(
+            &ctx,
+            json!({
+                "comments": comments, "counts": counts, "pagination": pagination
+            }),
+        ));
+    }
     Ok(render(CommentsTemplate {
         ctx,
         comments,
@@ -54,7 +68,7 @@ pub(super) async fn comments_page(
 }
 
 pub(super) async fn build_comment_counts(
-    pool: &sqlx::SqlitePool,
+    pool: &sqlx::AnyPool,
     active: &str,
 ) -> AppResult<Vec<StatusCount>> {
     let counts = comment::count_by_status(pool).await?;

@@ -1,13 +1,13 @@
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::auth::hash_password;
 use crate::config::Config;
 use crate::error::AppResult;
-use crate::repo::{content, term, user};
+use crate::repo::{content, user};
 use crate::settings;
 use crate::util::random_token;
 
-pub async fn run(pool: &SqlitePool, config: &Config) -> AppResult<()> {
+pub async fn run(pool: &AnyPool, config: &Config) -> AppResult<()> {
     settings::ensure_defaults(pool, &config.site_url).await?;
 
     if user::count(pool).await? == 0 {
@@ -38,17 +38,6 @@ pub async fn run(pool: &SqlitePool, config: &Config) -> AppResult<()> {
         }
         eprintln!("============================================================");
         eprintln!();
-    }
-
-    if term::list(pool, "category").await?.is_empty() {
-        term::create(
-            pool,
-            "category",
-            "未分类",
-            Some("uncategorized"),
-            Some("默认分类"),
-        )
-        .await?;
     }
 
     let content_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contents")
@@ -92,7 +81,7 @@ fn main() {
                 review_status: Some("none".to_string()),
                 review_notes: None,
                 allow_comments: Some(true),
-                category: Some("未分类".to_string()),
+                category: None,
                 tags: vec!["开始".to_string()],
                 author_id: admin_id,
                 actor: "system:seed".to_string(),

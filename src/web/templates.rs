@@ -14,6 +14,7 @@ use super::views::{AdminCtx, CommentItem, PostLink, PublicCtx, StatusOption};
 #[derive(Debug, Clone, Serialize)]
 pub struct TimelineEntry {
     pub post: TimelinePost,
+    pub url: String,
     pub year: Option<String>,
 }
 
@@ -133,13 +134,15 @@ pub struct ContentFormView {
     pub slug: String,
     pub body: String,
     pub expected_updated_at: Option<i64>,
+    pub published_at: String,
+    pub page_order: String,
+    pub custom_fields: String,
     pub excerpt: String,
     pub status: String,
     pub visibility: String,
     pub review_status: String,
     pub review_notes: String,
     pub allow_comments: bool,
-    pub category: String,
     pub tags: String,
 }
 
@@ -150,6 +153,9 @@ impl ContentFormView {
             slug: String::new(),
             body: String::new(),
             expected_updated_at: None,
+            published_at: String::new(),
+            page_order: String::new(),
+            custom_fields: String::new(),
             excerpt: String::new(),
             status: crate::models::default_status(kind).to_string(),
             visibility: if kind == "note" {
@@ -160,7 +166,6 @@ impl ContentFormView {
             review_status: "none".to_string(),
             review_notes: String::new(),
             allow_comments: true,
-            category: String::new(),
             tags: String::new(),
         }
     }
@@ -192,6 +197,7 @@ pub struct RevisionView {
 #[derive(Debug, Clone, Serialize)]
 pub struct AnnotationReplyView {
     pub id: i64,
+    pub proposal_id: Option<i64>,
     pub author: String,
     pub author_label: String,
     pub body: String,
@@ -320,7 +326,6 @@ pub struct EditTemplate {
     pub is_new: bool,
     pub item: Option<ContentView>,
     pub form: ContentFormView,
-    pub categories: Vec<Term>,
     pub all_tags: Vec<Term>,
     pub statuses: Vec<StatusOption>,
     pub visibilities: Vec<StatusOption>,
@@ -389,14 +394,21 @@ pub struct CommentsTemplate {
     pub counts: Vec<StatusCount>,
 }
 
+#[derive(Default, serde::Serialize)]
+pub struct TagEditor {
+    pub id: Option<i64>,
+    pub name: String,
+    pub slug: String,
+    pub description: Option<String>,
+}
+
 #[derive(Template)]
 #[template(path = "admin/terms.html")]
 pub struct TermsTemplate {
     pub ctx: AdminCtx,
-    pub kind: String,
-    pub heading: String,
     pub terms: Vec<TermWithCount>,
-    pub error: Option<String>,
+    pub editor: Option<TagEditor>,
+    pub editor_error: Option<String>,
 }
 
 #[derive(Template)]
@@ -415,6 +427,7 @@ pub struct MediaView {
     pub size_label: String,
     pub url: String,
     pub created_label: String,
+    pub references: Vec<crate::repo::media::MediaReference>,
 }
 
 impl MediaView {
@@ -426,6 +439,7 @@ impl MediaView {
             size_label: crate::util::format_bytes(media.size),
             url: format!("/media/{}", media.storage_key),
             created_label: crate::util::format_datetime(media.created_at, timezone_offset),
+            references: Vec::new(),
         }
     }
 }
@@ -479,6 +493,15 @@ pub struct TokensTemplate {
     pub new_token: Option<String>,
     pub scopes: Vec<ScopeOption>,
     pub error: Option<String>,
+}
+
+#[derive(Template)]
+#[template(path = "admin/profile.html")]
+pub struct ProfileTemplate {
+    pub ctx: AdminCtx,
+    pub display_name: String,
+    pub email: String,
+    pub homepage: String,
 }
 
 #[derive(Template)]

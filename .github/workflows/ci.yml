@@ -34,6 +34,20 @@ jobs:
   checks:
     name: Format, build, test, and lint
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: inkwell
+          POSTGRES_PASSWORD: inkwell-test
+          POSTGRES_DB: inkwell_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U inkwell -d inkwell_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,6 +67,11 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+      - name: Run integration tests on PostgreSQL
+        env:
+          INKWELL_TEST_POSTGRES_URL: postgresql://inkwell:inkwell-test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/inkwell_test
+        run: cargo test --locked --tests
 
       - name: Run Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
@@ -77,61 +96,49 @@ jobs:
         run: cargo "+$MSRV" check --locked --all-targets
 
   docker-build:
+    env:
+      COMPOSE_FILE: compose.source.yml
     name: Verify Docker image builds
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Verify Compose preserves deployment settings
+      - name: Verify Compose preserves deployment settings and exposes only Next.js
         env:
           ADMIN_PASSWORD: ci-password
           MCP_TOKEN_SCOPES: read
           TRUST_PROXY_HEADERS: "true"
         run: |
           docker compose config --format json > "$RUNNER_TEMP/inkwell-compose.json"
-          python3 -c 'import json, os; env = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "inkwell-compose.json")))["services"]["inkwell"]["environment"]; assert env["MCP_TOKEN_SCOPES"] == "read", env["MCP_TOKEN_SCOPES"]; assert env["TRUST_PROXY_HEADERS"] == "true", env["TRUST_PROXY_HEADERS"]'
+          python3 -c 'import json, os; services = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "inkwell-compose.json")))["services"]; env = services["inkwell"]["environment"]; assert not services["inkwell"].get("ports"); assert services["frontend"]["ports"][0]["host_ip"] == "127.0.0.1"; assert env["MCP_TOKEN_SCOPES"] == "read", env["MCP_TOKEN_SCOPES"]; assert env["TRUST_PROXY_HEADERS"] == "true", env["TRUST_PROXY_HEADERS"]'
 
-      - name: Build image
-        run: docker build --tag inkwell:ci .
-
-      - name: Verify startup and data-volume persistence
+      - name: Verify the default Compose stack and Rust fallback
+        env:
+          ADMIN_PASSWORD: ci-password
+          MCP_TOKEN: ci-deployment-smoke-token
+          MCP_TOKEN_SCOPES: read
+          SITE_URL: http://127.0.0.1:38080
+          INKWELL_PORT: "38080"
+          INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-ci-data
         run: |
-          volume="inkwell-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          container="inkwell-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          docker volume create "$volume"
+          sudo install -d -m 0700 -o 10001 "$INKWELL_DATA_DIR"
+          fallback() { docker compose -f compose.source.yml -f compose.rust-fallback.yml "$@"; }
           cleanup() {
-            docker rm --force "$container" >/dev/null 2>&1 || true
-            docker volume rm "$volume" >/dev/null 2>&1 || true
+            docker compose logs
+            fallback down
           }
           trap cleanup EXIT
-          docker run --detach --name "$container" \
-            --publish 127.0.0.1:38080:3000 \
-            --env ADMIN_PASSWORD=ci-password \
-            --env SITE_URL=http://127.0.0.1:38080 \
-            --mount "type=volume,src=$volume,dst=/app/data" \
-            inkwell:ci
+          docker compose up -d --build --wait
+          python3 scripts/smoke_next_deployment.py
 
-          wait_healthy() {
-            for attempt in $(seq 1 30); do
-              if curl --fail --silent http://127.0.0.1:38080/healthz > /dev/null; then
-                return 0
-              fi
-              sleep 1
-            done
-            docker logs "$container"
-            return 1
-          }
+          docker compose stop frontend
+          fallback up -d --no-deps --wait inkwell
+          fallback exec -T inkwell test -s /app/data/inkwell.db
+          curl --fail --silent "$SITE_URL/" | grep -F "deployment-smoke-" > /dev/null
 
-          wait_healthy
-          # The in-image probe is what Docker's HEALTHCHECK runs.
-          docker exec "$container" inkwell healthcheck
-          docker exec "$container" test -s /app/data/inkwell.db
-
-          docker restart "$container"
-          wait_healthy
-          docker exec "$container" inkwell healthcheck
-          docker exec "$container" test -s /app/data/inkwell.db
+          docker compose up -d --wait
+          curl --fail --silent "$SITE_URL/" | grep -F "/_next/" > /dev/null
 
   coverage:
     name: Test coverage

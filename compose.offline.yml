@@ -1,0 +1,8 @@
+services:
+  inkwell:
+    image: inkwell-backend:${INKWELL_IMAGE_TAG:?Set INKWELL_IMAGE_TAG to the image bundle commit SHA}
+    pull_policy: never
+
+  frontend:
+    image: inkwell-frontend:${INKWELL_IMAGE_TAG:?Set INKWELL_IMAGE_TAG to the image bundle commit SHA}
+    pull_policy: never

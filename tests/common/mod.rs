@@ -12,7 +12,7 @@ use axum::http::{Method, Request, Response, header};
 use http_body_util::BodyExt;
 use inkwell::{app, config::Config};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -21,6 +21,7 @@ pub const ENV_TOKEN: &str = "testtoken";
 pub fn test_config(data_dir: &Path) -> Config {
     Config {
         bind_addr: "127.0.0.1:0".parse().expect("addr"),
+        auto_migrate: true,
         database_url: "sqlite::memory:".to_string(),
         data_dir: data_dir.to_path_buf(),
         site_url: "http://test.local".to_string(),
@@ -137,13 +138,17 @@ pub struct Session {
 
 pub struct TestApp {
     pub router: Router,
-    pub pool: SqlitePool,
+    pub pool: AnyPool,
     _data_dir: TempDir,
 }
 
 impl TestApp {
     pub async fn new() -> Self {
         Self::build(|_| {}).await
+    }
+
+    pub async fn with_trusted_proxy() -> Self {
+        Self::build(|config| config.trust_proxy_headers = true).await
     }
 
     /// Uses a WAL-mode database file with a real connection pool instead of
@@ -160,6 +165,27 @@ impl TestApp {
         let data_dir = tempfile::tempdir().expect("tempdir");
         let mut config = test_config(data_dir.path());
         customize(&mut config);
+        if let Ok(database_url) = std::env::var("INKWELL_TEST_POSTGRES_URL") {
+            // A disposable test database can serve all tests in parallel,
+            // with a fresh schema (including migration history) for each app.
+            let schema = format!(
+                "inkwell_test_{}",
+                inkwell::util::random_token(16).replace('-', "_")
+            );
+            let admin = sqlx::PgPool::connect(&database_url)
+                .await
+                .expect("connect to PostgreSQL test database");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+                .execute(&admin)
+                .await
+                .expect("create test schema");
+            admin.close().await;
+
+            let mut url = url::Url::parse(&database_url).expect("parse PostgreSQL test URL");
+            url.query_pairs_mut()
+                .append_pair("options[search_path]", &schema);
+            config.database_url = url.into();
+        }
         let state = app::build_state(config).await.expect("build state");
         let pool = state.db.clone();
         let router =

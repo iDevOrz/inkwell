@@ -158,6 +158,7 @@ pub fn notice_for(code: Option<&str>) -> Option<String> {
     let code = code?.trim();
     let message = match code {
         "created" => "已创建",
+        "sessions_revoked" => "登录会话已撤销",
         "saved" => "已保存",
         "deleted" => "已移入回收站",
         "permanently_deleted" => "已彻底删除",

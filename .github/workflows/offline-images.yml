@@ -1,0 +1,61 @@
+name: Package offline images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/offline-image-deploy, release/git-deploy]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ matrix.arch }} images
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      INKWELL_IMAGE_TAG: ${{ github.sha }}
+      IMAGE_BUNDLE: inkwell-${{ github.sha }}-linux-${{ matrix.arch }}.tar.gz
+      ADMIN_PASSWORD: ci-deployment-smoke-password
+      MCP_TOKEN: ci-deployment-smoke-token
+      MCP_TOKEN_SCOPES: read
+      SITE_URL: http://127.0.0.1:38080
+      INKWELL_PORT: "38080"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build and package both images
+        run: |
+          docker compose -f compose.source.yml -f compose.offline.yml build
+          docker image save "inkwell-backend:$INKWELL_IMAGE_TAG" "inkwell-frontend:$INKWELL_IMAGE_TAG" \
+            | gzip -1 > "$IMAGE_BUNDLE"
+
+      - name: Verify deployment from the bundle
+        env:
+          INKWELL_DATA_DIR: ${{ runner.temp }}/inkwell-offline-data
+        run: |
+          offline() { docker compose -f compose.source.yml -f compose.offline.yml "$@"; }
+          cleanup() {
+            offline logs
+            offline down
+          }
+          trap cleanup EXIT
+          sudo install -d -m 0700 -o 10001 "$INKWELL_DATA_DIR"
+          docker image rm "inkwell-backend:$INKWELL_IMAGE_TAG" "inkwell-frontend:$INKWELL_IMAGE_TAG"
+          docker image load --input "$IMAGE_BUNDLE"
+          offline up -d --no-build --pull never --wait
+          python3 scripts/smoke_next_deployment.py
+
+      - name: Upload verified image bundle
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          path: ${{ env.IMAGE_BUNDLE }}
+          archive: false
+          if-no-files-found: error

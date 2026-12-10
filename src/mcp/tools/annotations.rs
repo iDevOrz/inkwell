@@ -103,7 +103,19 @@ pub(super) async fn annotation_reply(
         // Closing feedback is the author's decision; AI clients mark it addressed.
         require(principal, "review")?;
     }
-    annotation::reply(&state.db, id, &principal.actor(), &body, status.as_deref()).await?;
+    let proposal_id = match args.get("proposal_id") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(required_i64(args, "proposal_id")?),
+    };
+    annotation::reply(
+        &state.db,
+        id,
+        &principal.actor(),
+        &body,
+        status.as_deref(),
+        proposal_id,
+    )
+    .await?;
     let item = annotation::get_with_replies(&state.db, id)
         .await?
         .ok_or_else(|| AppError::not_found("批注不存在"))?;
@@ -118,7 +130,15 @@ pub(super) async fn annotation_resolve(
     require(principal, "review")?;
     let id = required_i64(args, "id")?;
     if let Some(note) = arg_str(args, "note").filter(|value| !value.trim().is_empty()) {
-        annotation::reply(&state.db, id, &principal.actor(), &note, Some("resolved")).await?;
+        annotation::reply(
+            &state.db,
+            id,
+            &principal.actor(),
+            &note,
+            Some("resolved"),
+            None,
+        )
+        .await?;
     } else {
         annotation::set_status(&state.db, id, "resolved").await?;
     }

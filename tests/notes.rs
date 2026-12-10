@@ -20,7 +20,7 @@ async fn create_note(app: &TestApp) -> i64 {
 }
 
 async fn setting(app: &TestApp, name: &'static str) -> String {
-    sqlx::query_scalar("SELECT value FROM settings WHERE name = ?")
+    sqlx::query_scalar("SELECT value FROM settings WHERE name = $1")
         .bind(name)
         .fetch_one(&app.pool)
         .await
@@ -59,7 +59,7 @@ async fn instance_info_confirms_an_import_probe() {
     // MCP server whether it sees it, proving both point at the same instance.
     let app = TestApp::new().await;
     let probe = "smoke-test-probe";
-    sqlx::query("INSERT INTO settings(name, value) VALUES('__inkwell_import_target_probe__', ?)")
+    sqlx::query("INSERT INTO settings(name, value) VALUES('__inkwell_import_target_probe__', $1)")
         .bind(probe)
         .execute(&app.pool)
         .await
@@ -121,7 +121,7 @@ async fn link_note_to_published_post(app: &TestApp, note_id: i64) -> i64 {
     .fetch_one(&app.pool)
     .await
     .expect("seeded published post");
-    sqlx::query("UPDATE contents SET promoted_to_id = ? WHERE id = ?")
+    sqlx::query("UPDATE contents SET promoted_to_id = $1 WHERE id = $2")
         .bind(post_id)
         .bind(note_id)
         .execute(&app.pool)

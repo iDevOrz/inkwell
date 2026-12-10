@@ -217,3 +217,45 @@
     }
   }
 })();
+
+document.querySelector(".analytics-targets")?.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "touch") return;
+  const day = event.target.closest(".analytics-day");
+  const selected = event.currentTarget.querySelector(".is-selected");
+  selected?.classList.remove("is-selected");
+  if (day !== selected) day?.classList.add("is-selected");
+});
+
+(() => {
+  const toggle = document.querySelector(".sidebar-toggle");
+  if (!toggle) return;
+  const key = "inkwell-admin-sidebar-compact";
+  const apply = (compact) => {
+    document.body.classList.toggle("sidebar-compact", compact);
+    toggle.setAttribute("aria-pressed", String(compact));
+    toggle.title = compact ? "展开侧栏" : "收窄侧栏";
+  };
+
+  try {
+    apply(localStorage.getItem(key) === "true");
+  } catch {
+    apply(false);
+  }
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    const compact = !document.body.classList.contains("sidebar-compact");
+    apply(compact);
+    try {
+      localStorage.setItem(key, String(compact));
+    } catch {
+      // The current page still works with storage disabled.
+    }
+  });
+})();
+
+const tagEditor = document.querySelector("dialog[data-tag-editor]");
+if (tagEditor && typeof tagEditor.showModal === "function") {
+  tagEditor.removeAttribute("open");
+  tagEditor.showModal();
+  tagEditor.addEventListener("cancel", () => window.location.assign("/admin/terms"));
+}

@@ -5,6 +5,7 @@ use super::*;
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminListQuery {
     pub status: Option<String>,
+    pub edit: Option<i64>,
     pub q: Option<String>,
     pub page: Option<i64>,
     pub notice: Option<String>,
@@ -15,6 +16,15 @@ pub struct AdminListQuery {
 pub struct LoginQuery {
     pub next: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProfileForm {
+    #[serde(rename = "_csrf")]
+    pub csrf: Option<String>,
+    pub display_name: String,
+    pub email: String,
+    pub homepage: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +48,9 @@ pub struct ContentForm {
     pub slug: Option<String>,
     pub body: String,
     pub expected_updated_at: Option<i64>,
+    pub published_at: Option<String>,
+    pub page_order: Option<String>,
+    pub custom_fields: Option<String>,
     pub excerpt: Option<String>,
     pub status: Option<String>,
     pub visibility: Option<String>,
@@ -66,6 +79,7 @@ pub struct ReviewForm {
     #[serde(rename = "_csrf")]
     pub csrf: Option<String>,
     pub verdict: String,
+    pub return_to_content: Option<String>,
     pub notes: Option<String>,
     pub publish: Option<String>,
 }
@@ -122,7 +136,6 @@ pub struct CommentActionForm {
 pub struct TermForm {
     #[serde(rename = "_csrf")]
     pub csrf: Option<String>,
-    pub kind: String,
     pub name: String,
     pub slug: Option<String>,
     pub description: Option<String>,
@@ -137,12 +150,19 @@ pub struct SettingsForm {
     pub site_keywords: String,
     pub site_url: String,
     pub footer_text: String,
+    pub avatar_url: Option<String>,
+    pub home_quotes: Option<String>,
+    pub icp_number: Option<String>,
     pub page_size: String,
     pub timezone_offset: String,
     pub comments_enabled: Option<String>,
     pub comments_moderation: Option<String>,
     pub comments_require_email: Option<String>,
     pub feed_full_text: Option<String>,
+    pub feed_size: Option<String>,
+    pub comments_require_url: Option<String>,
+    pub comments_close_days: Option<String>,
+    pub permalink_style: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

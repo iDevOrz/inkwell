@@ -9,7 +9,7 @@ use axum::http::header::{COOKIE, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use sqlx::{FromRow, SqlitePool};
+use sqlx::{AnyPool, FromRow};
 use tokio::sync::Semaphore;
 
 use crate::error::{AppError, AppResult};
@@ -167,45 +167,79 @@ pub async fn hash_password_async(password: String) -> AppResult<String> {
 }
 
 pub async fn create_session(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     user_id: i64,
     days: i64,
     ip: Option<&str>,
     user_agent: Option<&str>,
 ) -> AppResult<(String, String)> {
+    insert_session(pool, user_id, days, ip, user_agent, None)
+        .await?
+        .ok_or_else(|| AppError::not_found("用户不存在"))
+}
+
+pub(crate) async fn create_verified_session(
+    pool: &AnyPool,
+    user: &User,
+    days: i64,
+    ip: Option<&str>,
+    user_agent: Option<&str>,
+) -> AppResult<Option<(String, String)>> {
+    insert_session(
+        pool,
+        user.id,
+        days,
+        ip,
+        user_agent,
+        Some(&user.password_hash),
+    )
+    .await
+}
+
+async fn insert_session(
+    pool: &AnyPool,
+    user_id: i64,
+    days: i64,
+    ip: Option<&str>,
+    user_agent: Option<&str>,
+    verified_hash: Option<&str>,
+) -> AppResult<Option<(String, String)>> {
     let token = random_token(32);
     let token_hash = sha256_hex(&token);
     let csrf_token = random_token(24);
     let now = now_ts();
     let expires_at = now + days.max(1) * 24 * 3600;
 
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO sessions(token_hash, user_id, csrf_token, created_at, expires_at, ip, user_agent) \
-         VALUES(?, ?, ?, ?, ?, ?, ?)",
+         SELECT $1, id, $2, $3, $4, $5, $6 FROM users WHERE id = $7 \
+           AND ($8 IS NULL OR password_hash = $9)",
     )
     .bind(&token_hash)
-    .bind(user_id)
     .bind(&csrf_token)
     .bind(now)
     .bind(expires_at)
     .bind(ip)
     .bind(user_agent)
+    .bind(user_id)
+    .bind(verified_hash)
+    .bind(verified_hash)
     .execute(pool)
     .await?;
 
-    Ok((token, csrf_token))
+    Ok((result.rows_affected() == 1).then_some((token, csrf_token)))
 }
 
-pub async fn delete_session(pool: &SqlitePool, token_hash: &str) -> AppResult<()> {
-    sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+pub async fn delete_session(pool: &AnyPool, token_hash: &str) -> AppResult<()> {
+    sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
         .bind(token_hash)
         .execute(pool)
         .await?;
     Ok(())
 }
 
-pub async fn purge_expired_sessions(pool: &SqlitePool) -> AppResult<u64> {
-    let result = sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+pub async fn purge_expired_sessions(pool: &AnyPool) -> AppResult<u64> {
+    let result = sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
         .bind(now_ts())
         .execute(pool)
         .await?;
@@ -226,13 +260,13 @@ struct SessionRow {
     expires_at: i64,
 }
 
-async fn load_session(pool: &SqlitePool, token: &str) -> AppResult<Option<AuthSession>> {
+async fn load_session(pool: &AnyPool, token: &str) -> AppResult<Option<AuthSession>> {
     let token_hash = sha256_hex(token);
     let row = sqlx::query_as::<_, SessionRow>(
         "SELECT u.id, u.username, u.password_hash, u.display_name, u.email, u.role, \
                 u.created_at, s.csrf_token, s.token_hash, s.expires_at \
          FROM sessions s JOIN users u ON u.id = s.user_id \
-         WHERE s.token_hash = ?",
+         WHERE s.token_hash = $1",
     )
     .bind(&token_hash)
     .fetch_optional(pool)
@@ -475,6 +509,47 @@ impl LoginLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_password_change_revokes_sessions_and_rejects_stale_verification() {
+        use crate::repo::user;
+
+        let pool = crate::db::connect_database("sqlite::memory:", true)
+            .await
+            .unwrap();
+        let id = user::create(&pool, "admin", "old-hash", "Admin", None, "admin")
+            .await
+            .unwrap();
+        let verified = user::find_by_id(&pool, id).await.unwrap().unwrap();
+        let (current, _) = create_session(&pool, id, 1, None, None).await.unwrap();
+        let (other, _) = create_session(&pool, id, 1, None, None).await.unwrap();
+
+        assert!(
+            user::change_password(&pool, &verified, "new-hash", &sha256_hex(&current))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !user::change_password(&pool, &verified, "stale-change", &sha256_hex(&other))
+                .await
+                .unwrap()
+        );
+        assert!(load_session(&pool, &current).await.unwrap().is_some());
+        assert!(load_session(&pool, &other).await.unwrap().is_none());
+        assert!(
+            create_verified_session(&pool, &verified, 1, None, None)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let updated = user::find_by_id(&pool, id).await.unwrap().unwrap();
+        assert!(
+            create_verified_session(&pool, &updated, 1, None, None)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
 
     #[test]
     fn password_round_trip() {

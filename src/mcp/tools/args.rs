@@ -39,7 +39,7 @@ pub(super) fn build_patch(args: &Value, principal: &McpPrincipal) -> ContentPatc
     }
 }
 
-pub(super) async fn admin_user_id(pool: &SqlitePool) -> AppResult<i64> {
+pub(super) async fn admin_user_id(pool: &AnyPool) -> AppResult<i64> {
     sqlx::query_scalar::<_, i64>("SELECT id FROM users ORDER BY id LIMIT 1")
         .fetch_optional(pool)
         .await?

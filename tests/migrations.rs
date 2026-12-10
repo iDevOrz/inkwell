@@ -85,7 +85,7 @@ impl LegacyDatabase {
     }
 
     /// Starts the current release on this database (migrations + seed).
-    async fn upgrade(self) -> (TempDir, SqlitePool) {
+    async fn upgrade(self) -> (TempDir, sqlx::AnyPool) {
         self.pool.close().await;
         let mut config = test_config(self.dir.path());
         config.database_url = format!("sqlite://{}", Self::db_path(self.dir.path()).display());
@@ -94,11 +94,11 @@ impl LegacyDatabase {
     }
 }
 
-async fn scalar_i64(pool: &SqlitePool, sql: &'static str) -> i64 {
+async fn scalar_i64(pool: &sqlx::AnyPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.expect(sql)
 }
 
-async fn scalar_text(pool: &SqlitePool, sql: &'static str) -> String {
+async fn scalar_text(pool: &sqlx::AnyPool, sql: &'static str) -> String {
     sqlx::query_scalar(sql).fetch_one(pool).await.expect(sql)
 }
 
@@ -199,4 +199,106 @@ async fn foreign_key_indexes_exist_after_upgrade() {
         .expect("index lookup");
         assert_eq!(found, 1, "missing index {index}");
     }
+}
+
+#[tokio::test]
+async fn categories_become_tags_and_keep_links_and_legacy_urls() {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode, header};
+    use tower::ServiceExt;
+
+    let legacy = LegacyDatabase::at_version(10).await;
+    legacy.seed_core_rows().await;
+    legacy
+        .exec(
+            "INSERT INTO terms(id, kind, name, slug, description, parent_id, created_at) VALUES
+           (20, 'category', 'Rust', 'old-rust', '分类描述', NULL, 1),
+           (21, 'category', 'Flutter', 'stack', NULL, NULL, 1),
+           (22, 'category', '私有笔记', 'private-category', NULL, 20, 1),
+           (23, 'tag', 'rust', 'rust', '标签描述', NULL, 1),
+           (24, 'tag', '技术栈', 'stack', NULL, NULL, 1),
+           (25, 'tag', '已使用的候选缩略名', 'stack-21', NULL, NULL, 1)",
+        )
+        .await;
+    legacy
+        .exec(
+            "INSERT INTO content_terms(content_id, term_id) VALUES
+           (10, 20), (10, 21), (10, 23), (11, 20), (11, 22)",
+        )
+        .await;
+    let (dir, pool) = legacy.upgrade().await;
+
+    assert_eq!(
+        scalar_i64(&pool, "SELECT COUNT(*) FROM terms WHERE kind <> 'tag'").await,
+        0
+    );
+    assert_eq!(
+        scalar_i64(
+            &pool,
+            "SELECT COUNT(*) FROM content_terms WHERE term_id = 23"
+        )
+        .await,
+        2
+    );
+    assert_eq!(
+        scalar_text(&pool, "SELECT slug FROM terms WHERE id = 21").await,
+        "stack-21-21"
+    );
+    assert_eq!(
+        scalar_i64(
+            &pool,
+            "SELECT COUNT(*) FROM content_terms WHERE content_id = 10 AND term_id = 21"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        scalar_i64(&pool, "SELECT parent_id FROM terms WHERE id = 22").await,
+        23
+    );
+    assert_eq!(
+        scalar_text(&pool, "SELECT description FROM terms WHERE id = 23").await,
+        "标签描述\n分类描述"
+    );
+    assert_eq!(
+        inkwell::repo::term::get_by_id(&pool, 20)
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
+        23
+    );
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let mut config = test_config(dir.path());
+    config.database_url = format!("sqlite://{}", LegacyDatabase::db_path(dir.path()).display());
+    let router = app::router(app::build_state(config).await.expect("restart"));
+    for (old, target) in [
+        ("/categories/old-rust?page=2", "/tags/rust?page=2"),
+        ("/categories/stack", "/tags/stack-21-21"),
+        ("/api/public/categories/old-rust", "/api/public/tags/rust"),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(Request::get(old).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(response.headers()[header::LOCATION], target);
+    }
+    let private = router
+        .oneshot(
+            Request::get("/categories/private-category")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(private.status(), StatusCode::NOT_FOUND);
 }

@@ -24,7 +24,7 @@ MCP_TOKEN=<token> \
 
 请在可信环境运行，并避免将 token 放进 shell 历史、日志或提交到 Git。
 
-脚本会遍历分页文章，抓取标题、日期、分类和关键词，将正文 HTML 转为 Markdown，下载文章图片到本地，并记录来源 URL。按标题/slug 跳过已导入内容。
+脚本会遍历分页文章，抓取标题、日期和关键词，将旧分类一并导入为标签，将正文 HTML 转为 Markdown，下载文章图片到本地，并记录来源 URL。按标题/slug 跳过已导入内容。
 
 实际导入前，脚本先只读比较 `--db` 与 MCP 服务的 installation/runtime ID；匹配后再写入一个随机、立即清理的探针设置，要求 MCP 服务从同一数据库读到它。只有两步都通过，才会抓取文章或写入媒体/内容。请确保数据库路径指向 MCP 服务使用的同一份 Inkwell 数据，且 `--uploads` 指向该实例配置的 `DATA_DIR/uploads`。若从备份克隆出独立站点，应先为克隆实例重新生成 `settings.installation_id` 并启动服务。
 

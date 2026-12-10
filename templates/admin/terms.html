@@ -1,62 +1,69 @@
 {% extends "admin/base.html" %}
 
-{% block title %}分类与标签{% endblock %}
-{% block heading %}分类与标签{% endblock %}
+{% block title %}标签{% endblock %}
+{% block heading %}标签{% endblock %}
+{% block content_width %} admin-content--wide{% endblock %}
+
+{% block top_actions %}
+  <a class="button" href="/admin/terms?status=new" aria-haspopup="dialog">新建标签</a>
+{% endblock %}
 
 {% block content %}
-<div class="tabs">
-  <a class="tab{% if kind == "category" %} active{% endif %}" href="/admin/terms?status=category">分类</a>
-  <a class="tab{% if kind == "tag" %} active{% endif %}" href="/admin/terms?status=tag">标签</a>
-</div>
+<section class="panel tag-table">
+  <table class="table" aria-label="标签列表">
+    <thead><tr><th scope="col">名称</th><th scope="col">缩略名</th><th scope="col">内容数</th><th scope="col">操作</th></tr></thead>
+    <tbody>
+      {% if terms.is_empty() %}
+        <tr><td colspan="4" class="tag-empty muted">还没有标签</td></tr>
+      {% endif %}
+      {% for row in terms %}
+        <tr>
+          <th scope="row">
+            {{ row.term.name }}
+            {% if let Some(description) = row.term.description %}
+              <div class="row-sub">{{ description }}</div>
+            {% endif %}
+          </th>
+          <td class="muted">{{ row.term.slug }}</td>
+          <td>{{ row.count }}</td>
+          <td class="actions">
+            <a class="link-button" href="/admin/terms?edit={{ row.term.id }}"
+               aria-label="编辑 {{ row.term.name }}" aria-haspopup="dialog">编辑</a>
+            <form method="post" action="/admin/terms/{{ row.term.id }}/delete" data-confirm="删除此标签？使用此标签的内容也会移除这个标签。">
+              <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+              <button class="link-button danger" type="submit">删除</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
 
-<div class="dashboard-grid">
-  <section class="panel">
-    <div class="panel-head"><h2>{{ heading }}</h2></div>
-    {% if terms.is_empty() %}
-      <p class="muted">还没有{{ heading }}。</p>
-    {% else %}
-      <table class="table">
-        <thead><tr><th>名称</th><th>缩略名</th><th>内容数</th><th></th></tr></thead>
-        <tbody>
-          {% for term in terms %}
-            <tr>
-              <td>
-                <strong>{{ term.term.name }}</strong>
-                {% if let Some(description) = term.term.description %}
-                  {% if !description.is_empty() %}<div class="row-sub">{{ description }}</div>{% endif %}
-                {% endif %}
-              </td>
-              <td class="muted">{{ term.term.slug }}</td>
-              <td>{{ term.count }}</td>
-              <td class="actions">
-                <form method="post" action="/admin/terms/{{ term.term.id }}/delete" data-confirm="删除后内容会失去这个{{ heading }}，确定吗？">
-                  <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
-                  <button class="link-button danger" type="submit">删除</button>
-                </form>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+{% if let Some(tag) = editor %}
+  <dialog class="tag-editor" open data-tag-editor aria-labelledby="tag-editor-title">
+    <div class="panel-head">
+      <h2 id="tag-editor-title">{% if tag.id.is_some() %}编辑标签{% else %}新建标签{% endif %}</h2>
+    </div>
+    {% if let Some(message) = editor_error %}
+      <p role="alert" class="flash flash-error">{{ message }}</p>
     {% endif %}
-  </section>
-
-  <section class="panel">
-    <div class="panel-head"><h2>新建{{ heading }}</h2></div>
-    <form method="post" action="/admin/terms" class="stack-form">
+    <form method="post" action="/admin/terms{% if let Some(id) = tag.id %}/{{ id }}{% endif %}" class="stack-form">
       <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
-      <input type="hidden" name="kind" value="{{ kind }}">
       <label class="field">名称
-        <input type="text" name="name" required>
+        <input type="text" name="name" value="{{ tag.name }}" autofocus required>
       </label>
       <label class="field">缩略名
-        <input type="text" name="slug" placeholder="留空自动生成">
+        <input type="text" name="slug" value="{{ tag.slug }}" placeholder="{% if tag.id.is_some() %}留空保留原缩略名{% else %}留空自动生成{% endif %}">
       </label>
       <label class="field">描述
-        <textarea name="description" rows="3"></textarea>
+        <textarea name="description" rows="3">{{ tag.description.as_deref().unwrap_or_default() }}</textarea>
       </label>
-      <button class="button" type="submit">创建{{ heading }}</button>
+      <div class="form-actions">
+        <a class="button secondary" href="/admin/terms">取消</a>
+        <button class="button" type="submit">保存</button>
+      </div>
     </form>
-  </section>
-</div>
+  </dialog>
+{% endif %}
 {% endblock %}

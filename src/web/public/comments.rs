@@ -17,15 +17,16 @@ pub async fn comment(
     if content_row.kind != "post" || !content_row.is_public() {
         return Err(AppError::not_found("内容不存在"));
     }
-    if content_row.allow_comments == 0 {
-        return Err(AppError::bad_request("该内容已关闭评论"));
-    }
     let site = crate::settings::load(&state.db, &state.config.site_url).await?;
     if !site.comments_enabled {
         return Err(AppError::bad_request("评论功能已关闭"));
     }
 
-    let target = format!("{}#comments", content_row.public_url());
+    if !site.allows_comments(&content_row) {
+        return Err(AppError::bad_request("该内容已关闭评论"));
+    }
+    let permalink = site.content_path(&content_row);
+    let target = format!("{permalink}#comments");
     if !form.website.as_deref().unwrap_or("").trim().is_empty() {
         // Honeypot filled: pretend success.
         return Ok(axum::response::Redirect::to(&target).into_response());
@@ -41,19 +42,23 @@ pub async fn comment(
             .into_response());
     }
 
-    if site.comments_require_email
-        && form
-            .email
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .is_none()
+    let missing_email = form
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .is_none();
+    let invalid_url = !form
+        .url
+        .as_deref()
+        .and_then(|value| url::Url::parse(value.trim()).ok())
+        .is_some_and(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some());
+    if (site.comments_require_email && missing_email) || (site.comments_require_url && invalid_url)
     {
-        return Ok(axum::response::Redirect::to(&format!(
-            "{}?comment=error#comments",
-            content_row.public_url()
-        ))
-        .into_response());
+        return Ok(
+            axum::response::Redirect::to(&format!("{}?comment=error#comments", permalink))
+                .into_response(),
+        );
     }
 
     let mut parent_id = form.parent_id.unwrap_or(0).max(0);
@@ -97,20 +102,17 @@ pub async fn comment(
             } else {
                 "ok"
             };
-            Ok(axum::response::Redirect::to(&format!(
-                "{}?comment={}#comments",
-                content_row.public_url(),
-                code
-            ))
-            .into_response())
+            Ok(
+                axum::response::Redirect::to(&format!("{}?comment={}#comments", permalink, code))
+                    .into_response(),
+            )
         }
         Err(error) => {
             tracing::warn!(error = ?error, "comment submission failed");
-            Ok(axum::response::Redirect::to(&format!(
-                "{}?comment=error#comments",
-                content_row.public_url()
-            ))
-            .into_response())
+            Ok(
+                axum::response::Redirect::to(&format!("{}?comment=error#comments", permalink))
+                    .into_response(),
+            )
         }
     }
 }

@@ -18,6 +18,9 @@
     <div class="annotation-reply">
       <div class="annotation-reply-head">{{ reply.author_label }} · {{ reply.created_label }}</div>
       <p>{{ reply.body }}</p>
+      {% if let Some(proposal_id) = reply.proposal_id %}
+        <a href="/admin/{{ kind_path }}/{{ item.content.id }}/proposals/{{ proposal_id }}">查看建议稿 #{{ proposal_id }}</a>
+      {% endif %}
     </div>
   {% endfor %}
   <form class="annotation-reply-form" method="post" action="/admin/annotations/{{ annotation.id }}/reply">

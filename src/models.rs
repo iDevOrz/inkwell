@@ -227,6 +227,7 @@ pub struct Annotation {
 pub struct AnnotationReply {
     pub id: i64,
     pub annotation_id: i64,
+    pub proposal_id: Option<i64>,
     pub author: String,
     pub body: String,
     pub created_at: i64,
@@ -283,7 +284,6 @@ pub struct TimelinePost {
 pub struct ContentSummary {
     pub content: Content,
     pub author_name: String,
-    pub categories: Vec<Term>,
     pub tags: Vec<Term>,
     pub excerpt_text: String,
     pub published_label: String,
@@ -306,9 +306,10 @@ pub struct LinkView {
 pub struct ContentView {
     pub content: Content,
     pub author_name: String,
-    pub categories: Vec<Term>,
     pub tags: Vec<Term>,
     pub html: String,
+    #[serde(skip)]
+    pub headings: Vec<crate::markdown::ArticleHeading>,
     pub excerpt_text: String,
     pub reading_minutes: i64,
     pub has_mermaid: bool,

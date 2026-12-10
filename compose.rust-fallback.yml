@@ -1,0 +1,4 @@
+services:
+  inkwell:
+    ports:
+      - "127.0.0.1:${INKWELL_PORT:-3000}:3000"

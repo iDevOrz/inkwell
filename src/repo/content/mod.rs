@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
+use crate::db::QueryBuilder;
 use serde::Serialize;
-use sqlx::{QueryBuilder, Sqlite, SqlitePool, Transaction};
+use sqlx::{Any, AnyPool, Transaction};
 
 use crate::error::{AppError, AppResult};
 use crate::markdown::{self, WikiTarget};
 use crate::models::{
-    Content, ContentSummary, ContentView, KINDS, LinkView, REVIEW_STATUSES, Term, TimelinePost,
+    Content, ContentSummary, ContentView, KINDS, LinkView, REVIEW_STATUSES, TimelinePost,
     VISIBILITIES, default_status, is_valid_status, kind_label,
 };
 use crate::util::{format_date, format_datetime, like_pattern, now_ts, slugify, truncate_chars};
@@ -30,6 +31,7 @@ pub enum ContentOrder {
     PublishedDesc,
     UpdatedDesc,
     CreatedDesc,
+    PageOrder,
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +71,34 @@ impl Default for ContentFilter {
     }
 }
 
+#[derive(Default)]
+pub struct PublishingOptions {
+    pub published_at: Option<i64>,
+    pub page_order: Option<i32>,
+    pub custom_fields: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+impl PublishingOptions {
+    fn metadata(&self, existing: &str) -> String {
+        if self.page_order.is_none() && self.custom_fields.is_none() {
+            return existing.to_string();
+        }
+        let mut value =
+            serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(existing)
+                .unwrap_or_default();
+        if let Some(order) = self.page_order {
+            value.insert("page_order".into(), order.into());
+        }
+        if let Some(fields) = &self.custom_fields {
+            value.insert(
+                "custom_fields".into(),
+                serde_json::Value::Object(fields.clone()),
+            );
+        }
+        serde_json::Value::Object(value).to_string()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ContentInput {
     pub kind: String,
@@ -81,6 +111,7 @@ pub struct ContentInput {
     pub review_status: Option<String>,
     pub review_notes: Option<String>,
     pub allow_comments: Option<bool>,
+    /// Compatibility input from older clients. Stored as a tag.
     pub category: Option<String>,
     pub tags: Vec<String>,
     pub author_id: i64,
@@ -99,6 +130,7 @@ pub struct ContentPatch {
     pub review_status: Option<String>,
     pub review_notes: Option<String>,
     pub allow_comments: Option<bool>,
+    /// Compatibility input from older clients. Stored as a tag.
     pub category: Option<String>,
     pub tags: Option<Vec<String>>,
     pub actor: String,

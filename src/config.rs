@@ -7,6 +7,9 @@ use anyhow::{Context, Result, bail};
 use crate::repo::token::SCOPES;
 
 const DEFAULT_SESSION_DAYS: i64 = 14;
+pub const MAX_UPLOAD_REQUEST_BYTES: usize = 50 * 1024 * 1024;
+// Reserve space for multipart boundaries, headers and the CSRF field.
+const MAX_UPLOAD_FILE_BYTES: usize = MAX_UPLOAD_REQUEST_BYTES - 1024 * 1024;
 const DEFAULT_MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 const MAX_SESSION_DAYS: i64 = 365;
 
@@ -14,6 +17,7 @@ const MAX_SESSION_DAYS: i64 = 365;
 pub struct Config {
     pub bind_addr: SocketAddr,
     pub database_url: String,
+    pub auto_migrate: bool,
     pub data_dir: PathBuf,
     pub site_url: String,
     pub admin_user: String,
@@ -37,7 +41,9 @@ impl Config {
         let data_dir = var("DATA_DIR").unwrap_or_else(|| "data".to_string());
         let data_dir = PathBuf::from(data_dir);
 
-        let database_url = var("DATABASE_URL").unwrap_or_else(|| default_database_url(&data_dir));
+        let database_url = var("DATABASE_URL")
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_database_url(&data_dir));
 
         let bind_addr = var("BIND_ADDR")
             .unwrap_or_else(|| "127.0.0.1:3000".to_string())
@@ -76,9 +82,18 @@ impl Config {
             None => DEFAULT_MAX_UPLOAD_BYTES,
         };
 
+        anyhow::ensure!(
+            (1..=MAX_UPLOAD_FILE_BYTES).contains(&max_upload_bytes),
+            "MAX_UPLOAD_BYTES must be between 1 and {MAX_UPLOAD_FILE_BYTES} bytes"
+        );
+
         Ok(Self {
             bind_addr,
             database_url,
+            auto_migrate: var("INKWELL_AUTO_MIGRATE")
+                .as_deref()
+                .map(parse_bool)
+                .unwrap_or(true),
             data_dir,
             site_url,
             admin_user,
@@ -244,6 +259,8 @@ mod tests {
             ("MCP_TOKEN_SCOPES", "read,wirte"),
             ("SESSION_DAYS", "0"),
             ("MAX_UPLOAD_BYTES", "ten megabytes"),
+            ("MAX_UPLOAD_BYTES", "0"),
+            ("MAX_UPLOAD_BYTES", "51380225"),
         ] {
             let result = config_from(&[(key, value), ("DATABASE_URL", "sqlite::memory:")]);
             assert!(result.is_err(), "{key}={value} should be rejected");

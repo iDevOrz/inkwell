@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
-use sqlx::{QueryBuilder, Sqlite, SqlitePool};
+use crate::db::QueryBuilder;
+use sqlx::AnyPool;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{COMMENT_STATUSES, Comment, CommentNode, CommentWithContent};
@@ -19,7 +20,7 @@ pub struct NewComment {
     pub user_agent: Option<String>,
 }
 
-pub async fn create(pool: &SqlitePool, input: NewComment) -> AppResult<i64> {
+pub async fn create(pool: &AnyPool, input: NewComment) -> AppResult<i64> {
     let author = input.author.trim();
     let body = input.body.trim();
     if author.is_empty() {
@@ -55,9 +56,9 @@ pub async fn create(pool: &SqlitePool, input: NewComment) -> AppResult<i64> {
             && (value.starts_with("http://") || value.starts_with("https://"))
     });
 
-    let result = sqlx::query(
+    let result = sqlx::query_scalar(
         "INSERT INTO comments(content_id, parent_id, author, email, url, body, status, ip, user_agent, created_at) \
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(input.content_id)
     .bind(input.parent_id.max(0))
@@ -69,26 +70,26 @@ pub async fn create(pool: &SqlitePool, input: NewComment) -> AppResult<i64> {
     .bind(input.ip.as_deref())
     .bind(input.user_agent.as_deref())
     .bind(now_ts())
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
 
-    Ok(result.last_insert_rowid())
+    Ok(result)
 }
 
-pub async fn get(pool: &SqlitePool, id: i64) -> AppResult<Option<Comment>> {
+pub async fn get(pool: &AnyPool, id: i64) -> AppResult<Option<Comment>> {
     Ok(sqlx::query_as::<_, Comment>(
         "SELECT id, content_id, parent_id, author, email, url, body, status, ip, user_agent, created_at \
-         FROM comments WHERE id = ?",
+         FROM comments WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?)
 }
 
-pub async fn reply_depth(pool: &SqlitePool, comment_id: i64) -> AppResult<i64> {
+pub async fn reply_depth(pool: &AnyPool, comment_id: i64) -> AppResult<i64> {
     Ok(sqlx::query_scalar(
         "WITH RECURSIVE ancestry(id, parent_id, depth) AS ( \
-             SELECT id, parent_id, 0 FROM comments WHERE id = ? \
+             SELECT id, parent_id, 0 FROM comments WHERE id = $1 \
              UNION ALL \
              SELECT parent.id, parent.parent_id, ancestry.depth + 1 \
              FROM comments parent JOIN ancestry ON parent.id = ancestry.parent_id \
@@ -102,11 +103,11 @@ pub async fn reply_depth(pool: &SqlitePool, comment_id: i64) -> AppResult<i64> {
 }
 
 pub async fn list_for_content(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     content_id: i64,
     status: &str,
 ) -> AppResult<Vec<Comment>> {
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT id, content_id, parent_id, author, email, url, body, status, ip, user_agent, created_at \
          FROM comments WHERE content_id = ",
     );
@@ -208,12 +209,12 @@ pub fn build_tree(comments: Vec<Comment>) -> Vec<CommentNode> {
 }
 
 pub async fn list_admin(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     status: &str,
     limit: i64,
     offset: i64,
 ) -> AppResult<(Vec<CommentWithContent>, i64)> {
-    let mut count = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM comments cm WHERE 1=1");
+    let mut count = QueryBuilder::new("SELECT COUNT(*) FROM comments cm WHERE 1=1");
     if status != "all" {
         count
             .push(" AND cm.status = ")
@@ -221,7 +222,7 @@ pub async fn list_admin(
     }
     let total: i64 = count.build_query_scalar().fetch_one(pool).await?;
 
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let mut query = QueryBuilder::new(
         "SELECT cm.id, cm.content_id, cm.parent_id, cm.author, cm.email, cm.url, cm.body, \
                 cm.status, cm.ip, cm.user_agent, cm.created_at, \
                 c.title AS content_title, c.slug AS content_slug, c.kind AS content_kind \
@@ -245,11 +246,11 @@ pub async fn list_admin(
     Ok((rows, total))
 }
 
-pub async fn moderate(pool: &SqlitePool, id: i64, status: &str) -> AppResult<()> {
+pub async fn moderate(pool: &AnyPool, id: i64, status: &str) -> AppResult<()> {
     if !COMMENT_STATUSES.contains(&status) {
         return Err(AppError::bad_request("非法的评论状态"));
     }
-    let result = sqlx::query("UPDATE comments SET status = ? WHERE id = ?")
+    let result = sqlx::query("UPDATE comments SET status = $1 WHERE id = $2")
         .bind(status)
         .bind(id)
         .execute(pool)
@@ -257,8 +258,8 @@ pub async fn moderate(pool: &SqlitePool, id: i64, status: &str) -> AppResult<()>
     ensure_comment_affected(result.rows_affected())
 }
 
-pub async fn delete(pool: &SqlitePool, id: i64) -> AppResult<()> {
-    let result = sqlx::query("DELETE FROM comments WHERE id = ?")
+pub async fn delete(pool: &AnyPool, id: i64) -> AppResult<()> {
+    let result = sqlx::query("DELETE FROM comments WHERE id = $1")
         .bind(id)
         .execute(pool)
         .await?;
@@ -272,7 +273,7 @@ fn ensure_comment_affected(rows: u64) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn count_by_status(pool: &SqlitePool) -> AppResult<HashMap<String, i64>> {
+pub async fn count_by_status(pool: &AnyPool) -> AppResult<HashMap<String, i64>> {
     let rows: Vec<(String, i64)> =
         sqlx::query_as("SELECT status, COUNT(*) FROM comments GROUP BY status")
             .fetch_all(pool)
@@ -280,7 +281,7 @@ pub async fn count_by_status(pool: &SqlitePool) -> AppResult<HashMap<String, i64
     Ok(rows.into_iter().collect())
 }
 
-pub async fn count_pending(pool: &SqlitePool) -> AppResult<i64> {
+pub async fn count_pending(pool: &AnyPool) -> AppResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE status = 'pending'")
             .fetch_one(pool)
@@ -288,19 +289,19 @@ pub async fn count_pending(pool: &SqlitePool) -> AppResult<i64> {
     )
 }
 
-pub async fn count_all(pool: &SqlitePool) -> AppResult<i64> {
+pub async fn count_all(pool: &AnyPool) -> AppResult<i64> {
     Ok(sqlx::query_scalar("SELECT COUNT(*) FROM comments")
         .fetch_one(pool)
         .await?)
 }
 
-pub async fn recent_approved(pool: &SqlitePool, limit: i64) -> AppResult<Vec<CommentWithContent>> {
+pub async fn recent_approved(pool: &AnyPool, limit: i64) -> AppResult<Vec<CommentWithContent>> {
     Ok(sqlx::query_as::<_, CommentWithContent>(
         "SELECT cm.id, cm.content_id, cm.parent_id, cm.author, cm.email, cm.url, cm.body, \
                 cm.status, cm.ip, cm.user_agent, cm.created_at, \
                 c.title AS content_title, c.slug AS content_slug, c.kind AS content_kind \
          FROM comments cm JOIN contents c ON c.id = cm.content_id \
-         WHERE cm.status = 'approved' ORDER BY cm.created_at DESC LIMIT ?",
+         WHERE cm.status = 'approved' ORDER BY cm.created_at DESC LIMIT $1",
     )
     .bind(limit.clamp(1, 50))
     .fetch_all(pool)

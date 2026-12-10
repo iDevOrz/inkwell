@@ -176,6 +176,46 @@ body.admin {
   padding: 1.5rem 2rem 3rem;
 }
 
+.admin-content--wide {
+  width: 100%;
+}
+
+.tag-table {
+  overflow-x: auto;
+}
+
+.tag-table .table {
+  min-width: 28rem;
+}
+
+.tag-table .tag-empty {
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.tag-editor {
+  position: fixed;
+  inset: 0;
+  width: min(28rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  margin: auto;
+  padding: 1.5rem;
+  overflow-y: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  box-shadow: 0 18px 48px rgb(0 0 0 / 0.2);
+}
+
+.tag-editor::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.tag-editor .form-actions {
+  justify-content: flex-end;
+}
+
 .panel {
   margin-bottom: 1rem;
   padding: 1.25rem;
@@ -1903,5 +1943,306 @@ html.dark .editor-page {
 
   .editor-action-buttons .button {
     width: 100%;
+  }
+}
+
+.analytics {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+}
+
+.analytics-card {
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+  color: hsl(var(--card-foreground));
+}
+
+.analytics-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.analytics-card h1,
+.analytics-card h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.analytics-total {
+  margin: .15rem 0 0;
+  font-size: 2.1rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.035em;
+}
+
+.analytics-total,
+.analytics-ranks li,
+.analytics-axis,
+.analytics-dates {
+  font-variant-numeric: tabular-nums;
+}
+
+.analytics-muted,
+.analytics-empty {
+  margin: .3rem 0 0;
+  color: hsl(var(--muted-foreground));
+}
+
+.analytics-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem;
+  padding: .2rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--muted) / .45);
+}
+
+.analytics-period a {
+  padding: .3rem .6rem;
+  border-radius: calc(var(--radius) - 3px);
+  color: hsl(var(--muted-foreground));
+}
+
+.analytics-period [aria-current] {
+  color: hsl(var(--foreground));
+  background: hsl(var(--card));
+  box-shadow: 0 0 0 1px hsl(var(--border));
+}
+
+.analytics-filter a,
+.analytics-ranks [aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.analytics-graph {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .35rem .65rem;
+  margin-top: 2rem;
+}
+
+.analytics-axis,
+.analytics-dates {
+  display: flex;
+  justify-content: space-between;
+  color: hsl(var(--muted-foreground));
+  font-size: .75rem;
+}
+
+.analytics-axis {
+  flex-direction: column;
+  text-align: right;
+}
+
+.analytics-dates {
+  grid-column: 2;
+}
+
+.analytics-plot {
+  position: relative;
+  height: clamp(8rem, 24vw, 14rem);
+  color: hsl(var(--foreground));
+}
+
+.analytics-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.analytics-grid {
+  fill: none;
+  stroke: hsl(var(--border));
+  vector-effect: non-scaling-stroke;
+}
+
+.analytics-targets {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.analytics-day {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.analytics-day:hover,
+.analytics-day.is-selected {
+  background: hsl(var(--foreground) / .08);
+}
+
+.analytics-day span {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  transform: translateY(-100%);
+  padding: .25rem .55rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: calc(var(--radius) - 2px);
+  background: hsl(var(--card));
+  font-size: .78rem;
+}
+
+.analytics-day:hover span,
+.analytics-day.is-selected span {
+  display: block;
+}
+
+.analytics-empty {
+  display: grid;
+  min-height: 10rem;
+  place-items: center;
+}
+
+.analytics-data {
+  margin-top: .8rem;
+  color: hsl(var(--muted-foreground));
+}
+
+.analytics-data summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.analytics-data table {
+  margin-top: .5rem;
+  text-align: left;
+}
+
+.analytics-data th,
+.analytics-data td {
+  padding-right: 1.25rem;
+}
+
+.analytics-ranks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.analytics-ranks ul {
+  display: grid;
+  gap: .8rem;
+  padding: 0;
+  margin: .9rem 0 0;
+  list-style: none;
+}
+
+.analytics-ranks li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .2rem .75rem;
+  overflow-wrap: anywhere;
+}
+
+.analytics-ranks progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: .28rem;
+  border: 0;
+  border-radius: .25rem;
+  overflow: hidden;
+  appearance: none;
+  color: hsl(var(--foreground));
+  background: hsl(var(--muted));
+}
+
+.analytics-ranks progress::-webkit-progress-bar { background: hsl(var(--muted)); }
+.analytics-ranks progress::-webkit-progress-value { background: currentColor; }
+.analytics-ranks progress::-moz-progress-bar { background: currentColor; }
+
+@media (max-width: 720px) {
+  .analytics-ranks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.sidebar-icon,
+.sidebar-toggle {
+  display: none;
+}
+
+.admin-topbar-title {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+
+@media (min-width: 981px) {
+  .sidebar-toggle:not([hidden]) {
+    display: grid;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid hsl(var(--border));
+    border-radius: var(--radius);
+    background: hsl(var(--card));
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .sidebar-toggle:hover {
+    background: hsl(var(--accent));
+  }
+
+  .sidebar-toggle svg,
+  .sidebar-icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  body.admin.sidebar-compact {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .sidebar-compact .sidebar {
+    padding-inline: .5rem;
+  }
+
+  .sidebar-compact .sidebar-label,
+  .sidebar-compact .sidebar-user {
+    display: none;
+  }
+
+  .sidebar-compact .sidebar-icon {
+    display: block;
+  }
+
+  .sidebar-compact .sidebar-brand,
+  .sidebar-compact .sidebar-nav a,
+  .sidebar-compact .sidebar-footer a,
+  .sidebar-compact .sidebar-footer .link-button {
+    display: grid;
+    width: 100%;
+    min-height: 36px;
+    place-items: center;
+    padding-inline: 0;
+  }
+
+  .sidebar-compact .sidebar-footer {
+    padding-inline: 0;
+  }
+
+  .sidebar-compact .sidebar-toggle-arrow {
+    transform: scaleX(-1);
+    transform-origin: 15px center;
   }
 }

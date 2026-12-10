@@ -7,6 +7,7 @@ pub(super) async fn content_list(
     AdminSession(session): AdminSession,
     Path(kind_path): Path<String>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -36,8 +37,12 @@ pub(super) async fn content_list(
         include_deleted: true,
         include_private: true,
         limit: page_size,
-        offset: (page - 1) * page_size,
-        order: content::ContentOrder::UpdatedDesc,
+        offset: (page - 1).saturating_mul(page_size),
+        order: if kind == "page" {
+            content::ContentOrder::PageOrder
+        } else {
+            content::ContentOrder::UpdatedDesc
+        },
         ..Default::default()
     };
     let (items, total) = content::list(&state.db, &filter, site.timezone_offset).await?;
@@ -50,6 +55,40 @@ pub(super) async fn content_list(
         total,
         page_size,
     );
+
+    if uri.path().starts_with("/api/admin/content/") {
+        let items: Vec<_> = items
+            .iter()
+            .map(|item| {
+                json!({
+                    "id": item.content.id,
+                    "title": item.content.title,
+                    "slug": item.content.slug,
+                    "status": item.content.status,
+                    "status_label": item.content.status_label(),
+                    "review_label": item.content.review_label(),
+                    "private": item.content.visibility == "private",
+                    "url": item.content.admin_url(),
+                    "date": item.updated_label,
+                    "promoted_id": item.promoted_id,
+                })
+            })
+            .collect();
+        return Ok(Json(json!({
+            "site_title": ctx.site.title,
+            "user": ctx.user,
+            "csrf": ctx.csrf,
+            "notice": ctx.notice,
+            "error": ctx.error,
+            "heading": kind_label(kind),
+            "items": items,
+            "pagination": pagination,
+            "status": status_filter,
+            "q": search_query,
+            "counts": counts,
+        }))
+        .into_response());
+    }
 
     Ok(render(AdminListTemplate {
         ctx,
@@ -66,7 +105,7 @@ pub(super) async fn content_list(
 }
 
 pub(super) async fn build_content_counts(
-    pool: &sqlx::SqlitePool,
+    pool: &sqlx::AnyPool,
     kind: &str,
     active: &str,
 ) -> AppResult<Vec<StatusCount>> {
@@ -104,11 +143,12 @@ pub(super) async fn content_new(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Path(kind_path): Path<String>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
     };
-    edit_response(
+    let model = edit_model(
         &state,
         &session,
         kind,
@@ -118,7 +158,11 @@ pub(super) async fn content_new(
         None,
         None,
     )
-    .await
+    .await?;
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(&model.ctx, editor_json(&model)));
+    }
+    Ok(render(model)?.into_response())
 }
 
 pub(super) async fn content_edit(
@@ -126,6 +170,7 @@ pub(super) async fn content_edit(
     AdminSession(session): AdminSession,
     Path((kind_path, id)): Path<(String, i64)>,
     Query(query): Query<AdminListQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let Some(kind) = kind_from_path(&kind_path) else {
         return Err(AppError::not_found("页面不存在"));
@@ -135,8 +180,8 @@ pub(super) async fn content_edit(
     if view.content.kind != kind {
         return Err(AppError::not_found("内容不存在"));
     }
-    let form = form_from_view(&view);
-    edit_response(
+    let form = form_from_view(&view, site.timezone_offset);
+    let model = edit_model(
         &state,
         &session,
         kind,
@@ -146,7 +191,11 @@ pub(super) async fn content_edit(
         notice_for(query.notice.as_deref()),
         None,
     )
-    .await
+    .await?;
+    if uri.path().starts_with("/api/admin/") {
+        return Ok(frontend_response(&model.ctx, editor_json(&model)));
+    }
+    Ok(render(model)?.into_response())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -160,14 +209,24 @@ pub(super) async fn edit_response(
     notice: Option<String>,
     error: Option<String>,
 ) -> AppResult<Response> {
+    let model = edit_model(state, session, kind, kind_path, item, form, notice, error).await?;
+    Ok(render(model)?.into_response())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn edit_model(
+    state: &AppState,
+    session: &AuthSession,
+    kind: &str,
+    kind_path: &str,
+    item: Option<crate::models::ContentView>,
+    form: ContentFormView,
+    notice: Option<String>,
+    error: Option<String>,
+) -> AppResult<EditTemplate> {
     let ctx = admin_ctx(state, session, kind_path, notice, error.clone()).await?;
     let site = ctx.site.clone();
-    let categories = term::list(&state.db, "category")
-        .await?
-        .into_iter()
-        .map(|term| term.term)
-        .collect();
-    let all_tags = term::list(&state.db, "tag")
+    let all_tags = term::list(&state.db)
         .await?
         .into_iter()
         .map(|term| term.term)
@@ -226,7 +285,7 @@ pub(super) async fn edit_response(
     let visibilities = visibility_options(&form.visibility);
     let reviews = crate::web::views::review_options(&form.review_status);
 
-    Ok(render(EditTemplate {
+    Ok(EditTemplate {
         ctx,
         kind: kind.to_string(),
         kind_label: kind_label(kind).to_string(),
@@ -235,7 +294,6 @@ pub(super) async fn edit_response(
         is_new: item.is_none(),
         item,
         form,
-        categories,
         all_tags,
         statuses,
         visibilities,
@@ -245,31 +303,63 @@ pub(super) async fn edit_response(
         promoted,
         source_note,
         error,
-    })?
-    .into_response())
+    })
 }
 
-pub(super) fn form_from_view(view: &crate::models::ContentView) -> ContentFormView {
+fn editor_json(model: &EditTemplate) -> serde_json::Value {
+    let item = model.item.as_ref().map(|item| json!({
+        "author": item.author_name, "created": item.created_label, "updated": item.updated_label,
+        "published": item.published_label, "url": model.ctx.site.content_path(&item.content),
+        "backlinks": item.backlinks.iter().map(|link| json!({
+            "title": link.content.title, "href": link.content.admin_url()
+        })).collect::<Vec<_>>(),
+        "outgoing": item.outgoing.iter().map(|link| json!({
+            "title": link.title, "href": link.target_admin_url
+        })).collect::<Vec<_>>(),
+    }));
+    json!({
+        "heading": model.kind_label, "id": model.content_id, "item": item, "form": model.form,
+        "categories": [],
+        "tags": model.all_tags.iter().map(|tag| json!({
+            "id": tag.id, "name": tag.name, "input_value": format_tag_name(&tag.name),
+        })).collect::<Vec<_>>(),
+        "statuses": model.statuses, "visibilities": model.visibilities, "reviews": model.reviews,
+        "revisions": model.revisions, "proposals": model.proposals, "promoted": model.promoted,
+        "source_note": model.source_note,
+    })
+}
+
+fn form_from_view(view: &crate::models::ContentView, timezone_offset: i32) -> ContentFormView {
+    let metadata: serde_json::Value =
+        serde_json::from_str(&view.content.metadata).unwrap_or_default();
     ContentFormView {
         title: view.content.title.clone(),
         slug: view.content.slug.clone(),
         body: view.content.body.clone(),
         expected_updated_at: Some(view.content.updated_at),
+        published_at: view
+            .content
+            .published_at
+            .map(|ts| crate::util::format_date(ts, timezone_offset, "%Y-%m-%dT%H:%M:%S"))
+            .unwrap_or_default(),
+        page_order: metadata["page_order"]
+            .as_i64()
+            .map(|n| n.to_string())
+            .unwrap_or_default(),
+        custom_fields: metadata["custom_fields"]
+            .as_object()
+            .map(|fields| serde_json::to_string_pretty(fields).unwrap_or_default())
+            .unwrap_or_default(),
         excerpt: view.content.excerpt.clone().unwrap_or_default(),
         status: view.content.status.clone(),
         visibility: view.content.visibility.clone(),
         review_status: view.content.review_status.clone(),
         review_notes: view.content.review_notes.clone().unwrap_or_default(),
         allow_comments: view.content.allow_comments != 0,
-        category: view
-            .categories
-            .first()
-            .map(|term| term.slug.clone())
-            .unwrap_or_default(),
         tags: view
             .tags
             .iter()
-            .map(|term| term.name.clone())
+            .map(|term| format_tag_name(&term.name))
             .collect::<Vec<_>>()
             .join(", "),
     }
@@ -281,6 +371,9 @@ pub(super) fn form_from_submission(form: &ContentForm, kind: &str) -> ContentFor
         slug: form.slug.clone().unwrap_or_default(),
         body: form.body.clone(),
         expected_updated_at: form.expected_updated_at,
+        published_at: form.published_at.clone().unwrap_or_default(),
+        page_order: form.page_order.clone().unwrap_or_default(),
+        custom_fields: form.custom_fields.clone().unwrap_or_default(),
         excerpt: form.excerpt.clone().unwrap_or_default(),
         status: form
             .status
@@ -298,7 +391,6 @@ pub(super) fn form_from_submission(form: &ContentForm, kind: &str) -> ContentFor
             .unwrap_or_else(|| "none".to_string()),
         review_notes: form.review_notes.clone().unwrap_or_default(),
         allow_comments: form.allow_comments.is_some(),
-        category: form.category.clone().unwrap_or_default(),
         tags: form.tags.clone().unwrap_or_default(),
     }
 }
@@ -326,18 +418,91 @@ pub(super) fn resolved_status(kind: &str, form: &ContentForm) -> (String, String
     (status, review_status)
 }
 
+fn format_tag_name(name: &str) -> String {
+    if name.contains([',', '，', '"']) {
+        format!("\"{}\"", name.replace('"', "\"\""))
+    } else {
+        name.to_string()
+    }
+}
+
 pub(super) fn parse_tags(value: Option<&str>) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut name = String::new();
+    let mut quoted = false;
+    let mut chars = value.unwrap_or("").chars().peekable();
+    while let Some(character) = chars.next() {
+        match character {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                name.push('"');
+            }
+            '"' if quoted => quoted = false,
+            '"' if name.trim().is_empty() => quoted = true,
+            ',' | '，' if !quoted => names.push(std::mem::take(&mut name)),
+            _ => name.push(character),
+        }
+    }
+    names.push(name);
+
     let mut seen = HashSet::new();
-    value
-        .unwrap_or("")
-        .split([',', '，'])
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .filter_map(|value| {
-            let value = value.to_string();
-            seen.insert(value.clone()).then_some(value)
-        })
+    names
+        .into_iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty() && seen.insert(value.clone()))
         .collect()
+}
+
+async fn publishing_options(
+    state: &AppState,
+    kind: &str,
+    form: &ContentForm,
+) -> AppResult<content::PublishingOptions> {
+    use chrono::{NaiveDateTime, TimeZone};
+
+    let mut options = content::PublishingOptions::default();
+    if let Some(value) = form
+        .published_at
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        let value = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S")
+            .or_else(|_| NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M"))
+            .map_err(|_| AppError::bad_request("发布日期格式无效"))?;
+        let site = settings::load(&state.db, &state.config.site_url).await?;
+        options.published_at = site
+            .timezone()
+            .from_local_datetime(&value)
+            .single()
+            .map(|date| date.timestamp());
+        if options
+            .published_at
+            .is_some_and(|ts| ts > crate::util::now_ts())
+        {
+            return Err(AppError::bad_request("发布日期不能在未来"));
+        }
+    }
+    if kind == "page"
+        && let Some(value) = form.page_order.as_deref()
+    {
+        options.page_order = Some(if value.trim().is_empty() {
+            0
+        } else {
+            value
+                .trim()
+                .parse()
+                .map_err(|_| AppError::bad_request("页面排序必须为整数"))?
+        });
+    }
+    if let Some(value) = form.custom_fields.as_deref().map(str::trim) {
+        options.custom_fields = Some(if value.is_empty() {
+            Default::default()
+        } else {
+            serde_json::from_str(value)
+                .map_err(|_| AppError::bad_request("自定义字段必须是 JSON 对象"))?
+        });
+    }
+    Ok(options)
 }
 
 pub(super) async fn content_create(
@@ -373,14 +538,18 @@ pub(super) async fn content_create(
             .clone()
             .filter(|value| !value.trim().is_empty()),
         allow_comments: Some(form.allow_comments.is_some()),
-        category: Some(form.category.clone().unwrap_or_default()),
+        category: form.category.clone(),
         tags: parse_tags(form.tags.as_deref()),
         author_id: session.user.id,
         actor: format!("human:{}", session.user.id),
         source_note_id: None,
     };
 
-    match content::create(&state.db, input).await {
+    let result = match publishing_options(&state, kind, &form).await {
+        Ok(options) => content::create_with_options(&state.db, input, options).await,
+        Err(error) => Err(error),
+    };
+    match result {
         Ok(id) => Ok(
             Redirect::to(&format!("/admin/{kind_path}/{id}/edit?notice=created")).into_response(),
         ),
@@ -433,7 +602,7 @@ pub(super) async fn content_update(
         review_status: Some(review_status),
         review_notes: Some(form.review_notes.clone().unwrap_or_default()),
         allow_comments: Some(form.allow_comments.is_some()),
-        category: Some(form.category.clone().unwrap_or_default()),
+        category: form.category.clone(),
         tags: Some(parse_tags(form.tags.as_deref())),
         actor: format!("human:{}", session.user.id),
         expected_updated_at: form.expected_updated_at,
@@ -449,7 +618,11 @@ pub(super) async fn content_update(
         ),
     };
 
-    match content::update(&state.db, id, patch).await {
+    let result = match publishing_options(&state, kind, &form).await {
+        Ok(options) => content::update_with_options(&state.db, id, patch, options).await,
+        Err(error) => Err(error),
+    };
+    match result {
         Ok(updated) => {
             let notice = if action == "publish" && updated.status == "published" {
                 "published"

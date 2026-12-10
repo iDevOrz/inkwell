@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use crate::error::{AppError, AppResult};
 use crate::models::ApiToken;
@@ -32,7 +32,7 @@ impl McpPrincipal {
     }
 }
 
-pub async fn create(pool: &SqlitePool, name: &str, scopes: &[String]) -> AppResult<(i64, String)> {
+pub async fn create(pool: &AnyPool, name: &str, scopes: &[String]) -> AppResult<(i64, String)> {
     let name = name.trim();
     if name.is_empty() {
         return Err(AppError::bad_request("Token 名称不能为空"));
@@ -58,24 +58,24 @@ pub async fn create(pool: &SqlitePool, name: &str, scopes: &[String]) -> AppResu
 
     let plaintext = format!("tcr_{}", random_token(32));
     let hash = sha256_hex(&plaintext);
-    let result = sqlx::query(
-        "INSERT INTO api_tokens(name, token_hash, scopes, created_at) VALUES(?, ?, ?, ?)",
+    let result = sqlx::query_scalar(
+        "INSERT INTO api_tokens(name, token_hash, scopes, created_at) VALUES($1, $2, $3, $4) RETURNING id",
     )
     .bind(name)
     .bind(&hash)
     .bind(normalized.join(","))
     .bind(now_ts())
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
 
-    Ok((result.last_insert_rowid(), plaintext))
+    Ok((result, plaintext))
 }
 
-pub async fn verify(pool: &SqlitePool, token: &str) -> AppResult<Option<McpPrincipal>> {
+pub async fn verify(pool: &AnyPool, token: &str) -> AppResult<Option<McpPrincipal>> {
     let hash = sha256_hex(token);
     let row = sqlx::query_as::<_, ApiToken>(
         "SELECT id, name, token_hash, scopes, created_at, last_used_at, revoked_at \
-         FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL",
+         FROM api_tokens WHERE token_hash = $1 AND revoked_at IS NULL",
     )
     .bind(&hash)
     .fetch_optional(pool)
@@ -89,7 +89,7 @@ pub async fn verify(pool: &SqlitePool, token: &str) -> AppResult<Option<McpPrinc
         return Ok(None);
     }
 
-    sqlx::query("UPDATE api_tokens SET last_used_at = ? WHERE id = ?")
+    sqlx::query("UPDATE api_tokens SET last_used_at = $1 WHERE id = $2")
         .bind(now_ts())
         .bind(row.id)
         .execute(pool)
@@ -106,7 +106,7 @@ pub async fn verify(pool: &SqlitePool, token: &str) -> AppResult<Option<McpPrinc
     }))
 }
 
-pub async fn list(pool: &SqlitePool) -> AppResult<Vec<ApiToken>> {
+pub async fn list(pool: &AnyPool) -> AppResult<Vec<ApiToken>> {
     Ok(sqlx::query_as::<_, ApiToken>(
         "SELECT id, name, token_hash, scopes, created_at, last_used_at, revoked_at \
          FROM api_tokens ORDER BY created_at DESC",
@@ -117,9 +117,9 @@ pub async fn list(pool: &SqlitePool) -> AppResult<Vec<ApiToken>> {
 
 /// Revokes a token. Revoking an already revoked token is a no-op; an unknown
 /// id is reported as not found.
-pub async fn revoke(pool: &SqlitePool, id: i64) -> AppResult<()> {
+pub async fn revoke(pool: &AnyPool, id: i64) -> AppResult<()> {
     let result =
-        sqlx::query("UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+        sqlx::query("UPDATE api_tokens SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL")
             .bind(now_ts())
             .bind(id)
             .execute(pool)
@@ -127,7 +127,7 @@ pub async fn revoke(pool: &SqlitePool, id: i64) -> AppResult<()> {
     if result.rows_affected() > 0 {
         return Ok(());
     }
-    let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM api_tokens WHERE id = ?")
+    let exists: Option<i64> = sqlx::query_scalar("SELECT id FROM api_tokens WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
         .await?;

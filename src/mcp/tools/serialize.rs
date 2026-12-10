@@ -20,9 +20,6 @@ pub(super) fn summary_json(item: &ContentSummary) -> Value {
         "promoted_to_id": item.content.promoted_to_id,
         "promoted_id": item.promoted_id,
         "promoted_slug": item.promoted_slug,
-        "categories": item.categories.iter().map(|term| json!({
-            "id": term.id, "name": term.name, "slug": term.slug
-        })).collect::<Vec<_>>(),
         "tags": item.tags.iter().map(|term| json!({
             "id": term.id, "name": term.name, "slug": term.slug
         })).collect::<Vec<_>>()
@@ -57,9 +54,6 @@ pub(super) fn content_view_json(view: &ContentView) -> Value {
         "has_mermaid": view.has_mermaid,
         "published_label": view.published_label,
         "updated_label": view.updated_label,
-        "categories": view.categories.iter().map(|term| json!({
-            "id": term.id, "name": term.name, "slug": term.slug
-        })).collect::<Vec<_>>(),
         "tags": view.tags.iter().map(|term| json!({
             "id": term.id, "name": term.name, "slug": term.slug
         })).collect::<Vec<_>>(),

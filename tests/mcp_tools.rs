@@ -271,3 +271,114 @@ async fn malformed_arguments_never_cause_internal_errors() {
         }
     }
 }
+
+#[tokio::test]
+async fn external_agent_can_review_and_capture_notes_with_read_write_scopes() {
+    let app = TestApp::new().await;
+    let fixture = fixture(&app).await;
+    let token = app.token_with(&["read", "write"]).await;
+
+    let post = app
+        .tool_as(&token, "content_get", json!({"id": fixture.post}))
+        .await;
+    let current = &post["structuredContent"]["content"];
+    let annotation = app
+        .tool_as(
+            &token,
+            "annotation_create",
+            json!({
+                "content_id": fixture.post, "kind": "inline",
+                "quote": "正文", "comment": "补充背景"
+            }),
+        )
+        .await;
+    let annotation_id = id(&annotation, &["id"]);
+    let proposal = app
+        .tool_as(
+            &token,
+            "proposal_create",
+            json!({
+                "content_id": fixture.post, "body": "补充背景后的正文",
+                "expected_updated_at": current["updated_at"]
+            }),
+        )
+        .await;
+    let proposal_id = id(&proposal, &["id"]);
+    let unrelated = app
+        .tool_as(
+            &token,
+            "proposal_create",
+            json!({"content_id": fixture.note, "body": "另一篇内容的建议"}),
+        )
+        .await;
+    let unrelated_id = id(&unrelated, &["id"]);
+    let rejected = app
+        .tool_as(
+            &token,
+            "annotation_reply",
+            json!({"id": annotation_id, "body": "错误关联", "status": "addressed", "proposal_id": unrelated_id}),
+        )
+        .await;
+    assert_eq!(rejected["isError"], true);
+    let reply = app
+        .tool_as(
+            &token,
+            "annotation_reply",
+            json!({"id": annotation_id, "body": "已补充背景", "status": "addressed", "proposal_id": proposal_id}),
+        )
+        .await;
+    assert_eq!(
+        reply["structuredContent"]["annotation"]["status"],
+        "addressed"
+    );
+    assert_eq!(
+        reply["structuredContent"]["replies"][0]["proposal_id"],
+        proposal_id
+    );
+    assert_eq!(
+        reply["structuredContent"]["replies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let session = app.session_for("admin").await;
+    let path = format!("/admin/posts/{}/annotate", fixture.post);
+    let (status, html) = app.page(&path, Some(&session)).await;
+    assert_eq!(status, 200);
+    assert!(html.contains(&format!("查看建议稿 #{proposal_id}")));
+    let api = format!("/api/admin/content/posts/{}/annotate", fixture.post);
+    let (status, body) = app.page(&api, Some(&session)).await;
+    assert_eq!(status, 200);
+    let data: Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        data["data"]["annotations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["id"] == annotation_id && item["replies"][0]["proposal_id"] == proposal_id
+            })
+    );
+    let unchanged = app
+        .tool_as(&token, "content_get", json!({"id": fixture.post}))
+        .await;
+    assert_eq!(unchanged["structuredContent"]["content"], *current);
+
+    let note = app
+        .tool_as(
+            &token,
+            "note_create",
+            json!({"title": "本地开发笔记", "body": "记录可复用的工作流程", "tags": ["vibe coding"]}),
+        )
+        .await;
+    let note_id = id(&note, &["id"]);
+    let note = app
+        .tool_as(&token, "content_get", json!({"id": note_id}))
+        .await;
+    assert_eq!(
+        note["structuredContent"]["content"]["visibility"],
+        "private"
+    );
+    assert_eq!(note["structuredContent"]["content"]["status"], "inbox");
+}

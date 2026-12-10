@@ -183,25 +183,38 @@
     return rangeFromOffsets(index, index + quote.length);
   }
 
+  const inlineSelector = ".annotation-item[data-kind='inline']";
   const ranges = new Map();
-  const items = [...document.querySelectorAll(".annotation-item[data-kind='inline']")];
-  for (const item of items) {
-    const range = locate(item);
-    if (range) ranges.set(item.dataset.annotationId, range);
+
+  function refreshHighlights() {
+    ranges.clear();
+    for (const item of root.querySelectorAll(inlineSelector)) {
+      const range = locate(item);
+      if (range) ranges.set(item.dataset.annotationId, range);
+    }
+    if ("Highlight" in window && "highlights" in CSS) {
+      CSS.highlights.set("annotation-highlight", new Highlight(...ranges.values()));
+    }
   }
 
-  if ("Highlight" in window && "highlights" in CSS) {
-    const highlight = new Highlight(...ranges.values());
-    CSS.highlights.set("annotation-highlight", highlight);
-  }
+  refreshHighlights();
+  const observer = new MutationObserver((mutations) => {
+    const changedAnchors = mutations.some(({ addedNodes, removedNodes }) =>
+      [...addedNodes, ...removedNodes].some((node) =>
+        node instanceof Element && (node.matches(inlineSelector) || node.querySelector(inlineSelector)),
+      ),
+    );
+    if (changedAnchors) refreshHighlights();
+  });
+  observer.observe(root, { childList: true, subtree: true });
 
-  for (const item of items) {
-    item.addEventListener("click", (event) => {
-      if (event.target.closest("form, textarea, button, a")) return;
-      const range = ranges.get(item.dataset.annotationId);
-      if (!range) return;
-      const rect = range.getBoundingClientRect();
-      window.scrollTo({ top: window.scrollY + rect.top - 140, behavior: "smooth" });
-    });
-  }
+  root.addEventListener("click", (event) => {
+    if (event.target.closest("form, textarea, button, a")) return;
+    const item = event.target.closest(inlineSelector);
+    if (!item) return;
+    const range = ranges.get(item.dataset.annotationId);
+    if (!range) return;
+    const rect = range.getBoundingClientRect();
+    window.scrollTo({ top: window.scrollY + rect.top - 140, behavior: "smooth" });
+  });
 })();

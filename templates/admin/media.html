@@ -16,6 +16,10 @@
 {% if media.is_empty() %}
   <div class="empty-state"><p>媒体库还是空的。</p></div>
 {% else %}
+  <form id="media-bulk-delete" method="post" action="/admin/media/bulk-delete" data-confirm="删除所选附件？引用这些附件的内容可能受影响。">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <button class="button" type="submit">删除所选附件</button>
+  </form>
   <div class="media-grid">
     {% for item in media %}
       <article class="media-card panel">
@@ -30,7 +34,17 @@
           <strong title="{{ item.original_name }}">{{ item.original_name }}</strong>
           <span class="muted">{{ item.size_label }} · {{ item.created_label }}</span>
         </div>
+        {% if !item.references.is_empty() %}
+          <details class="media-info">
+            <summary>引用内容（{{ item.references.len() }}）</summary>
+            <ul>{% for reference in item.references %}<li><a href="{{ reference.url() }}">{{ reference.title }}</a></li>{% endfor %}</ul>
+          </details>
+        {% endif %}
         <div class="media-actions">
+          <label class="checkbox">
+            <input type="checkbox" name="id" value="{{ item.id }}" form="media-bulk-delete" aria-label="选择 {{ item.original_name }}">
+            选择
+          </label>
           <button class="link-button" type="button" data-copy="{{ item.url }}">复制链接</button>
           <form method="post" action="/admin/media/{{ item.id }}/delete" data-confirm="删除这个文件？">
             <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">

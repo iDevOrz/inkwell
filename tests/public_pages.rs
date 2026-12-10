@@ -29,7 +29,7 @@ async fn set_comment_policy(app: &TestApp, enabled: bool, moderation: bool, requ
 }
 
 async fn welcome_id(app: &TestApp) -> i64 {
-    sqlx::query_scalar("SELECT id FROM contents WHERE slug = ?")
+    sqlx::query_scalar("SELECT id FROM contents WHERE slug = $1")
         .bind(WELCOME_SLUG)
         .fetch_one(&app.pool)
         .await
@@ -55,7 +55,7 @@ async fn search_finds_published_posts_only_by_query() {
 async fn month_archive_lists_posts_and_rejects_invalid_months() {
     let app = TestApp::new().await;
     let offset = site(&app).await.timezone_offset;
-    let published_at: i64 = sqlx::query_scalar("SELECT published_at FROM contents WHERE slug = ?")
+    let published_at: i64 = sqlx::query_scalar("SELECT published_at FROM contents WHERE slug = $1")
         .bind(WELCOME_SLUG)
         .fetch_one(&app.pool)
         .await
@@ -77,20 +77,15 @@ async fn month_archive_lists_posts_and_rejects_invalid_months() {
 }
 
 #[tokio::test]
-async fn seeded_category_and_tag_pages_list_the_welcome_post() {
+async fn seeded_tag_page_lists_the_welcome_post() {
     let app = TestApp::new().await;
-    for uri in [
-        "/categories/uncategorized".to_string(),
-        format!("/tags/{}", path_segment("开始")),
-    ] {
-        let (status, html) = app.page(&uri, None).await;
-        assert_eq!(status, 200, "{uri}");
-        assert!(html.contains(WELCOME_TITLE), "{uri}");
+    let path = format!("/tags/{}", path_segment("开始"));
+    let (status, html) = app.page(&path, None).await;
+    assert_eq!(status, 200);
+    assert!(html.contains(WELCOME_TITLE));
+    for path in ["/categories/uncategorized", "/tags/does-not-exist"] {
+        assert_eq!(app.get(path, None).await.status(), StatusCode::NOT_FOUND);
     }
-    assert_eq!(
-        app.get("/tags/does-not-exist", None).await.status(),
-        StatusCode::NOT_FOUND
-    );
 }
 
 #[tokio::test]
@@ -131,7 +126,7 @@ async fn post_comment(
 }
 
 async fn comment_count(app: &TestApp, post_id: i64) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE content_id = ?")
+    sqlx::query_scalar("SELECT COUNT(*) FROM comments WHERE content_id = $1")
         .bind(post_id)
         .fetch_one(&app.pool)
         .await
@@ -158,7 +153,7 @@ async fn default_policy_requires_email_and_holds_comments_for_moderation() {
     )
     .await;
     assert!(location(&pending).contains("comment=pending"));
-    let stored: String = sqlx::query_scalar("SELECT status FROM comments WHERE content_id = ?")
+    let stored: String = sqlx::query_scalar("SELECT status FROM comments WHERE content_id = $1")
         .bind(post_id)
         .fetch_one(&app.pool)
         .await
@@ -197,7 +192,7 @@ async fn open_policy_publishes_comments_and_threads_replies() {
 
     let first = post_comment(&app, post_id, &[("author", "甲"), ("body", "第一条评论")]).await;
     assert!(location(&first).contains("comment=ok"));
-    let parent: i64 = sqlx::query_scalar("SELECT id FROM comments WHERE content_id = ?")
+    let parent: i64 = sqlx::query_scalar("SELECT id FROM comments WHERE content_id = $1")
         .bind(post_id)
         .fetch_one(&app.pool)
         .await
@@ -226,7 +221,7 @@ async fn open_policy_publishes_comments_and_threads_replies() {
     .await;
 
     let parents: Vec<(String, i64)> =
-        sqlx::query_as("SELECT body, parent_id FROM comments WHERE content_id = ? ORDER BY id")
+        sqlx::query_as("SELECT body, parent_id FROM comments WHERE content_id = $1 ORDER BY id")
             .bind(post_id)
             .fetch_all(&app.pool)
             .await
@@ -296,7 +291,7 @@ async fn comments_are_refused_where_they_are_not_allowed() {
         StatusCode::NOT_FOUND
     );
 
-    sqlx::query("UPDATE contents SET allow_comments = 0 WHERE id = ?")
+    sqlx::query("UPDATE contents SET allow_comments = 0 WHERE id = $1")
         .bind(post_id)
         .execute(&app.pool)
         .await
@@ -306,7 +301,7 @@ async fn comments_are_refused_where_they_are_not_allowed() {
         StatusCode::BAD_REQUEST
     );
 
-    sqlx::query("UPDATE contents SET allow_comments = 1 WHERE id = ?")
+    sqlx::query("UPDATE contents SET allow_comments = 1 WHERE id = $1")
         .bind(post_id)
         .execute(&app.pool)
         .await
@@ -317,4 +312,43 @@ async fn comments_are_refused_where_they_are_not_allowed() {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(comment_count(&app, post_id).await, 0);
+}
+
+#[tokio::test]
+async fn configured_permalinks_and_comment_cutoff_reach_public_pages() {
+    let app = TestApp::new().await;
+    let mut config = site(&app).await;
+    config.permalink_style = "posts".to_string();
+    config.comments_close_days = 7;
+    config.feed_size = 1;
+    settings::update(&app.pool, &config).await.unwrap();
+    let id = welcome_id(&app).await;
+    sqlx::query("UPDATE contents SET published_at = 0 WHERE id = $1")
+        .bind(id)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+
+    for uri in [
+        "/",
+        "/timeline/more",
+        "/feed.xml",
+        "/atom.xml",
+        "/sitemap.xml",
+    ] {
+        let (status, html) = app.page(uri, None).await;
+        assert_eq!(status, 200, "{uri}");
+        assert!(html.contains("/posts/hello-inkwell"), "{uri}");
+    }
+    let (status, html) = app.page("/posts/hello-inkwell", None).await;
+    assert_eq!(status, 200);
+    assert!(!html.contains(&format!("action=\"/comments/{id}\"")));
+    let result = app
+        .post_form(
+            &format!("/comments/{id}"),
+            None,
+            &[("author", "Guest"), ("body", "Comment")],
+        )
+        .await;
+    assert_eq!(result.status(), StatusCode::BAD_REQUEST);
 }

@@ -13,8 +13,8 @@ use serde_json::json;
 use crate::auth::{
     AdminSession, AuthSession, LOGIN_CSRF_COOKIE, OptionalUser, check_login_password,
     clear_legacy_session_cookie, clear_login_csrf_cookie, clear_session_cookie, cookie_value,
-    create_session, delete_session, hash_password_async, login_csrf_cookie, session_cookie,
-    verify_csrf,
+    create_verified_session, delete_session, hash_password_async, login_csrf_cookie,
+    session_cookie, verify_csrf,
 };
 use crate::error::{AppError, AppResult};
 use crate::markdown;
@@ -36,15 +36,16 @@ use super::templates::{
     AdminListTemplate, AnnotateTemplate, AnnotationQueueView, AnnotationReplyView, AnnotationView,
     AnnotationsTemplate, CommentAdminView, CommentsTemplate, ContentFormView, DashboardTemplate,
     DiffLine, DiffTemplate, EditTemplate, LoginTemplate, MediaTemplate, MediaView,
-    PasswordTemplate, PromotedInfo, ProposalDiffTemplate, ProposalView, ReviewTemplate,
-    ScopeOption, SettingsTemplate, SourceNoteInfo, StatusCount, TermsTemplate, TokenView,
-    TokensTemplate, render, revision_view,
+    PasswordTemplate, ProfileTemplate, PromotedInfo, ProposalDiffTemplate, ProposalView,
+    ReviewTemplate, ScopeOption, SettingsTemplate, SourceNoteInfo, StatusCount, TermsTemplate,
+    TokenView, TokensTemplate, render, revision_view,
 };
 use super::views::{
     AdminCtx, actor_label, error_for, notice_for, status_options, visibility_options,
 };
 use similar::{ChangeTag, TextDiff};
 
+mod analytics;
 mod annotations;
 mod comments;
 mod contents;
@@ -56,6 +57,7 @@ mod session;
 mod site_settings;
 mod terms;
 mod tokens;
+mod users;
 
 use annotations::*;
 use comments::*;
@@ -72,8 +74,45 @@ use tokens::*;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/admin/login", get(login_page).post(login_submit))
+        .route("/api/admin/login-form", get(login_model))
         .route("/admin/logout", post(logout))
         .route("/admin", get(dashboard))
+        .route("/api/admin/profile", get(profile_page))
+        .route("/api/admin/password", get(password_page))
+        .route("/api/admin/comments", get(comments_page))
+        .route("/api/admin/terms", get(terms_page))
+        .route("/api/admin/media", get(media_page))
+        .route("/api/admin/backup", get(backup_page))
+        .route("/api/admin/review", get(review_page))
+        .route("/api/admin/annotations", get(annotations_page))
+        .route(
+            "/api/admin/content/{kind}/{id}/annotate",
+            get(annotate_page),
+        )
+        .route(
+            "/api/admin/content/{kind}/{id}/proposals/{proposal_id}",
+            get(proposal_diff),
+        )
+        .route(
+            "/api/admin/content/{kind}/{id}/revisions/{revision_id}",
+            get(revision_diff),
+        )
+        .route("/api/admin/dashboard", get(dashboard))
+        .route("/api/admin/tokens", get(tokens_page).post(token_create))
+        .route("/api/admin/settings", get(settings_page))
+        .route("/api/admin/users", get(users::users_page))
+        .route("/api/admin/content/{kind}", get(content_list))
+        .route("/api/admin/content/{kind}/new", get(content_new))
+        .route("/api/admin/content/{kind}/{id}/edit", get(content_edit))
+        .route("/admin/analytics", get(analytics::analytics_page))
+        .route("/api/admin/analytics", get(analytics::analytics_json))
+        .route(
+            "/admin/users",
+            get(users::users_page).post(users::user_create),
+        )
+        .route("/admin/users/{id}", post(users::user_update))
+        .route("/admin/users/{id}/{action}", post(users::user_action))
+        .route("/admin/profile", get(profile_page).post(profile_submit))
         .route("/admin/password", get(password_page).post(password_submit))
         .route("/admin/review", get(review_page))
         .route("/admin/review/{id}", post(review_submit))
@@ -84,14 +123,19 @@ pub fn router() -> Router<AppState> {
         .route("/admin/comments", get(comments_page))
         .route("/admin/comments/{id}/status", post(comment_status))
         .route("/admin/terms", get(terms_page).post(term_create))
+        .route("/admin/terms/{id}", post(term_update))
         .route("/admin/terms/{id}/delete", post(term_delete))
+        .route("/admin/backup", get(backup_page))
         .route("/admin/settings", get(settings_page).post(settings_submit))
         .route(
             "/admin/media",
             get(media_page)
                 .post(media_upload)
-                .layer(DefaultBodyLimit::max(50 * 1024 * 1024)),
+                .layer(DefaultBodyLimit::max(
+                    crate::config::MAX_UPLOAD_REQUEST_BYTES,
+                )),
         )
+        .route("/admin/media/bulk-delete", post(media_bulk_delete))
         .route("/admin/media/{id}/delete", post(media_delete))
         .route("/admin/tokens", get(tokens_page).post(token_create))
         .route("/admin/tokens/{id}/revoke", post(token_revoke))
@@ -99,7 +143,9 @@ pub fn router() -> Router<AppState> {
         .route("/admin/vditor/preview", post(vditor_preview))
         .route(
             "/admin/vditor/upload",
-            post(vditor_upload).layer(DefaultBodyLimit::max(50 * 1024 * 1024)),
+            post(vditor_upload).layer(DefaultBodyLimit::max(
+                crate::config::MAX_UPLOAD_REQUEST_BYTES,
+            )),
         )
         .route("/admin/notes/{id}/promote", post(note_promote))
         .route("/admin/{kind}", get(content_list).post(content_create))
@@ -142,6 +188,7 @@ async fn admin_ctx(
 async fn dashboard(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(&state, &session, "dashboard", None, None).await?;
     let stats = stats::load(&state.db).await?;
@@ -159,7 +206,7 @@ async fn dashboard(
     )
     .await?;
     let (comments, _) = comment::list_admin(&state.db, "pending", 5, 0).await?;
-    let comments = comments
+    let comments: Vec<_> = comments
         .iter()
         .map(|row| CommentAdminView::from_row(row, ctx.site.timezone_offset))
         .collect();
@@ -177,6 +224,46 @@ async fn dashboard(
     )
     .await?;
 
+    if uri.path() == "/api/admin/dashboard" {
+        let summaries = |items: &[crate::models::ContentSummary]| -> Vec<_> {
+            items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "id": item.content.id,
+                        "title": item.content.title,
+                        "url": item.content.admin_url(),
+                        "status": item.content.status_label(),
+                        "date": item.updated_label,
+                    })
+                })
+                .collect()
+        };
+        let comments: Vec<_> = comments
+            .iter()
+            .map(|item: &CommentAdminView| {
+                json!({
+                    "id": item.id,
+                    "author": item.author,
+                    "body": item.body,
+                    "title": item.content_title,
+                    "url": item.content_admin_url,
+                    "date": item.created_label,
+                })
+            })
+            .collect();
+        return Ok(Json(json!({
+            "site_title": ctx.site.title,
+            "user": ctx.user,
+            "csrf": ctx.csrf,
+            "stats": stats,
+            "reviews": summaries(&reviews),
+            "recent_posts": summaries(&recent_posts),
+            "comments": comments,
+        }))
+        .into_response());
+    }
+
     Ok(render(DashboardTemplate {
         ctx,
         stats,
@@ -185,4 +272,12 @@ async fn dashboard(
         recent_posts,
     })?
     .into_response())
+}
+
+fn frontend_response(ctx: &AdminCtx, data: serde_json::Value) -> Response {
+    Json(json!({
+        "site_title": ctx.site.title, "user": ctx.user, "csrf": ctx.csrf,
+        "notice": ctx.notice, "error": ctx.error, "data": data,
+    }))
+    .into_response()
 }

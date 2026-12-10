@@ -49,7 +49,6 @@
             <td>
               <a class="row-title" href="{{ item.content.admin_url() }}">{{ item.content.title }}</a>
               <div class="row-sub">
-                {% if let Some(category) = item.categories.first() %}{{ category.name }} · {% endif %}
                 {{ item.content.slug }}
                 {% if item.content.visibility == "private" %} · 私密{% endif %}
               </div>

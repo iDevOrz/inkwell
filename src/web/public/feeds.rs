@@ -7,7 +7,7 @@ pub async fn feed_rss(State(state): State<AppState>) -> AppResult<Response> {
     let filter = content::ContentFilter {
         kind: Some("post".to_string()),
         status: Some("published".to_string()),
-        limit: 20,
+        limit: site.feed_size,
         ..Default::default()
     };
     let (posts, _) = content::list(&state.db, &filter, site.timezone_offset).await?;
@@ -21,11 +21,7 @@ pub async fn feed_rss(State(state): State<AppState>) -> AppResult<Response> {
         } else {
             view.excerpt_text
         };
-        let link = format!(
-            "{}/archives/{}",
-            site.site_url,
-            path_segment(&post.content.slug)
-        );
+        let link = format!("{}{}", site.site_url, site.post_path(&post.content.slug));
         let published = post.content.published_at.unwrap_or(post.content.created_at);
         items.push_str(&format!(
             "<item><title>{}</title><link>{}</link><guid isPermaLink=\"true\">{}</guid>\
@@ -62,7 +58,7 @@ pub async fn feed_atom(State(state): State<AppState>) -> AppResult<Response> {
     let filter = content::ContentFilter {
         kind: Some("post".to_string()),
         status: Some("published".to_string()),
-        limit: 20,
+        limit: site.feed_size,
         ..Default::default()
     };
     let (posts, _) = content::list(&state.db, &filter, site.timezone_offset).await?;
@@ -76,11 +72,7 @@ pub async fn feed_atom(State(state): State<AppState>) -> AppResult<Response> {
         } else {
             view.excerpt_text
         };
-        let link = format!(
-            "{}/archives/{}",
-            site.site_url,
-            path_segment(&post.content.slug)
-        );
+        let link = format!("{}{}", site.site_url, site.post_path(&post.content.slug));
         let published = post.content.published_at.unwrap_or(post.content.created_at);
         entries.push_str(&format!(
             "<entry><title>{}</title><id>{}</id><link href=\"{}\"/>\
@@ -135,9 +127,9 @@ pub async fn sitemap(State(state): State<AppState>) -> AppResult<Response> {
     .await?;
     for post in posts {
         urls.push(format!(
-            "<url><loc>{}/archives/{}</loc><lastmod>{}</lastmod></url>",
+            "<url><loc>{}{}</loc><lastmod>{}</lastmod></url>",
             xml_escape(&site.site_url),
-            xml_escape(&path_segment(&post.content.slug)),
+            xml_escape(&site.post_path(&post.content.slug)),
             format_iso(post.content.updated_at, site.timezone_offset)
         ));
     }
@@ -146,6 +138,7 @@ pub async fn sitemap(State(state): State<AppState>) -> AppResult<Response> {
         &state.db,
         &content::ContentFilter {
             kind: Some("page".to_string()),
+            order: content::ContentOrder::PageOrder,
             status: Some("published".to_string()),
             limit: 500,
             ..Default::default()
@@ -162,14 +155,7 @@ pub async fn sitemap(State(state): State<AppState>) -> AppResult<Response> {
         ));
     }
 
-    for term in term::list_public(&state.db, "category").await? {
-        urls.push(format!(
-            "<url><loc>{}/categories/{}</loc></url>",
-            xml_escape(&site.site_url),
-            xml_escape(&path_segment(&term.term.slug))
-        ));
-    }
-    for term in term::list_public(&state.db, "tag").await? {
+    for term in term::list_public(&state.db).await? {
         urls.push(format!(
             "<url><loc>{}/tags/{}</loc></url>",
             xml_escape(&site.site_url),

@@ -1,0 +1,134 @@
+{% extends "admin/base.html" %}
+{% block title %}访问统计{% endblock %}
+{% block heading %}访问统计{% endblock %}
+{% block content %}
+<div class="analytics">
+  <section class="analytics-card">
+    <header class="analytics-header">
+      <div>
+        <h1>文章浏览量</h1>
+        <p class="analytics-total">{{ total }}</p>
+        <p class="analytics-muted">{{ active_articles }} 篇被浏览的文章 · {{ attributed_views }} 次外部引荐与 UTM</p>
+        {% if let Some(delta) = complete_change %}
+          <p class="analytics-muted">与上周期已完成日期相比 {{ "{:+}"|format(delta) }} 次</p>
+        {% endif %}
+      </div>
+      <nav class="analytics-period" aria-label="统计周期">
+        {% for period in [7, 30, 90] %}
+          <a href="/admin/analytics?days={{ period }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}{% if let Some(id) = article %}&amp;article={{ id }}{% endif %}" {% if days == *period %}aria-current="true"{% endif %}>近 {{ period }} 天</a>
+        {% endfor %}
+      </nav>
+    </header>
+    <form action="/admin/analytics" method="get">
+      <input type="hidden" name="days" value="{{ days }}">
+      {% if let Some(id) = article %}<input type="hidden" name="article" value="{{ id }}">{% endif %}
+      <label>流量
+        <select name="traffic">
+          <option value="readers" {% if traffic == "readers" %}selected{% endif %}>排除疑似机器人</option>
+          <option value="all" {% if traffic == "all" %}selected{% endif %}>全部流量</option>
+          <option value="bots" {% if traffic == "bots" %}selected{% endif %}>仅疑似机器人</option>
+        </select>
+      </label>
+      <label>标签
+        <select name="tag">
+          <option value="0">所有标签</option>
+          {% for option in tags %}
+            <option value="{{ option.id }}" {% if tag.as_ref() == Some(option.id) %}selected{% endif %}>{{ option.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">应用筛选</button>
+    </form>
+    {% if article.is_some() %}
+      <p class="analytics-filter">{{ article_title }} <a href="/admin/analytics?days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}">清除文章筛选</a></p>
+    {% endif %}
+    {% if let Some(day) = first_day %}
+      <p class="analytics-muted">最早记录 {{ day }}，今天仍在统计。</p>
+    {% endif %}
+    {% if total == 0 %}
+      <p class="analytics-empty">这个周期暂无浏览记录。</p>
+    {% else %}
+      <div class="analytics-graph">
+        <div class="analytics-axis" aria-hidden="true">
+          <span>{{ ceiling }}</span><span>{{ ceiling / 2 }}</span><span>0</span>
+        </div>
+        <div class="analytics-plot">
+          <svg viewBox="0 0 900 220" preserveAspectRatio="none" aria-hidden="true">
+            <path class="analytics-grid" d="M0 1H900 M0 110H900 M0 219H900"/>
+            {% for bar in bars %}
+              <rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.width }}" height="{{ bar.height }}" fill="currentColor" {% if bar.today %}opacity=".55"{% endif %}/>
+            {% endfor %}
+          </svg>
+          <div class="analytics-targets" aria-hidden="true">
+            {% for day in chart %}
+              <div class="analytics-day"><span>{{ day.label }} · {% if day.covered %}{{ day.views }} 次{% else %}无可用记录{% endif %}</span></div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="analytics-dates" aria-hidden="true">
+          {% for day in chart %}
+            {% if loop.first || loop.last %}<span>{{ day.label }}</span>{% endif %}
+          {% endfor %}
+        </div>
+      </div>
+      <details class="analytics-data">
+        <summary>查看每日数据</summary>
+        <table>
+          <thead><tr><th scope="col">日期</th><th scope="col">浏览量</th></tr></thead>
+          <tbody>{% for day in chart %}<tr><td>{{ day.label }}{% if day.today %}（统计中）{% endif %}</td><td>{% if day.covered %}{{ day.views }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    {% endif %}
+  </section>
+
+  <div class="analytics-ranks">
+    <section class="analytics-card">
+      <h2>热门文章</h2>
+      {% if articles.is_empty() %}<p class="analytics-muted">暂无记录</p>{% endif %}
+      <ul>
+        {% for row in articles %}
+          <li>
+            <a href="/admin/analytics?days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}&amp;article={{ row.id }}" {% if article.as_ref() == Some(row.id) %}aria-current="true"{% endif %}>{{ row.title }}</a>
+            <span>{{ row.views }}</span>
+            <progress aria-hidden="true" value="{{ row.views }}" max="{{ article_peak }}"></progress>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="analytics-card">
+      <h2>访问来源</h2>
+      {% if sources.is_empty() %}<p class="analytics-muted">暂无记录</p>{% endif %}
+      <ul>
+        {% for row in sources %}
+          <li>
+            <span>{{ row.label() }}</span>
+            <span>{{ row.views }}</span>
+            <progress aria-hidden="true" value="{{ row.views }}" max="{{ source_peak }}"></progress>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+  <section class="analytics-card">
+    <h2>浏览器与设备</h2>
+    {% if clients.is_empty() %}
+      <p class="analytics-muted">暂无新版采集记录。</p>
+    {% else %}
+      <div class="analytics-ranks">
+        {% for (dimension, label) in [("browser", "浏览器"), ("platform", "操作系统"), ("device", "设备类型")] %}
+          <div>
+            <h3>{{ label }}</h3>
+            <ul>
+              {% for row in clients %}
+                {% if row.dimension.as_str() == *dimension %}
+                  <li><span>{{ row.label }}</span><span>{{ row.views }}</span></li>
+                {% endif %}
+              {% endfor %}
+            </ul>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

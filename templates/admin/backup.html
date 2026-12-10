@@ -1,0 +1,17 @@
+{% extends "admin/base.html" %}
+{% block title %}备份与恢复{% endblock %}
+{% block heading %}备份与恢复{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head"><h2>整站备份</h2></div>
+  <p>在服务器上停止 Inkwell 和其他写入进程，使用与站点相同的环境配置运行：</p>
+  <pre><code>inkwell backup /path/to/new-backup</code></pre>
+  <p>备份包含 SQLite 数据和上传附件。请将备份保存到只有管理员可读的位置。</p>
+</section>
+<section class="panel">
+  <div class="panel-head"><h2>恢复与验证</h2></div>
+  <p>恢复命令将检查数据库完整性与附件，输出到尚未创建的目录。</p>
+  <pre><code>inkwell restore /path/to/backup /path/to/new-data</code></pre>
+  <p>用独立端口和恢复目录启动 Inkwell，核对文章、媒体和设置后再切换线上数据目录。若原来设置了 DATABASE_URL，请将它指向恢复目录中的 inkwell.db。</p>
+</section>
+{% endblock %}

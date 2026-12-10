@@ -2,7 +2,32 @@
 
 use super::*;
 
-pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
+pub async fn create(pool: &AnyPool, input: ContentInput) -> AppResult<i64> {
+    create_with_options(pool, input, PublishingOptions::default()).await
+}
+
+pub async fn create_with_options(
+    pool: &AnyPool,
+    input: ContentInput,
+    options: PublishingOptions,
+) -> AppResult<i64> {
+    insert_content(pool, input, None, options).await
+}
+
+pub(super) async fn create_with_promotion(
+    pool: &AnyPool,
+    input: ContentInput,
+    promotion_source: Option<&Content>,
+) -> AppResult<i64> {
+    insert_content(pool, input, promotion_source, PublishingOptions::default()).await
+}
+
+async fn insert_content(
+    pool: &AnyPool,
+    input: ContentInput,
+    promotion_source: Option<&Content>,
+    options: PublishingOptions,
+) -> AppResult<i64> {
     if !KINDS.contains(&input.kind.as_str()) {
         return Err(AppError::bad_request("未知的内容类型"));
     }
@@ -36,7 +61,9 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
     let slug_base = input.slug.as_deref().unwrap_or(&title);
     let slug = unique_slug(pool, slug_base, None).await?;
     let now = now_ts();
-    let published_at = (status == "published").then_some(now);
+    let published_at = options
+        .published_at
+        .or_else(|| (status == "published").then_some(now));
     let excerpt = input
         .excerpt
         .clone()
@@ -45,11 +72,11 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
     let allow_comments = input.allow_comments.unwrap_or(true) as i64;
 
     let mut transaction = crate::db::begin_write(pool).await?;
-    let result = sqlx::query(
+    let result = sqlx::query_scalar(
         "INSERT INTO contents(kind, title, slug, body, excerpt, status, visibility, author_id, \
                 created_at, updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at) \
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, '{}', NULL)",
+         VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NULL, $16, NULL) RETURNING id",
     )
     .bind(&input.kind)
     .bind(&title)
@@ -66,10 +93,11 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
     .bind(input.review_notes.as_deref())
     .bind(allow_comments)
     .bind(input.source_note_id)
-    .execute(&mut *transaction)
+    .bind(options.metadata("{}"))
+    .fetch_one(&mut *transaction)
     .await;
 
-    let result = match result {
+    let id = match result {
         Ok(result) => result,
         Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
             return Err(AppError::conflict("缩略名或来源笔记已被使用"));
@@ -77,8 +105,13 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
         Err(error) => return Err(error.into()),
     };
 
-    let id = result.last_insert_rowid();
-    term::replace_terms_tx(&mut transaction, id, input.category.as_deref(), &input.tags).await?;
+    term::set_tags_tx(
+        &mut transaction,
+        id,
+        Some(&input.tags),
+        input.category.as_deref(),
+    )
+    .await?;
     sync_links_tx(&mut transaction, id, &input.body).await?;
     revision::insert_tx(
         &mut transaction,
@@ -91,6 +124,21 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
         now,
     )
     .await?;
+    if let Some(note) = promotion_source {
+        let result = sqlx::query(
+            "UPDATE contents SET promoted_to_id = $1, updated_at = $2 \
+             WHERE id = $3 AND updated_at = $4 AND promoted_to_id IS NULL",
+        )
+        .bind(id)
+        .bind(now.max(note.updated_at.saturating_add(1)))
+        .bind(note.id)
+        .bind(note.updated_at)
+        .execute(&mut *transaction)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(AppError::conflict("笔记已被修改，请重新读取后再转为文章"));
+        }
+    }
     transaction.commit().await?;
 
     if input.kind == "note" {
@@ -100,15 +148,34 @@ pub async fn create(pool: &SqlitePool, input: ContentInput) -> AppResult<i64> {
     Ok(id)
 }
 
-pub async fn update(pool: &SqlitePool, id: i64, patch: ContentPatch) -> AppResult<Content> {
+pub async fn update(pool: &AnyPool, id: i64, patch: ContentPatch) -> AppResult<Content> {
     update_with_publish_permission(pool, id, patch, true).await
 }
 
 pub async fn update_with_publish_permission(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     patch: ContentPatch,
     can_publish: bool,
+) -> AppResult<Content> {
+    update_content(pool, id, patch, can_publish, PublishingOptions::default()).await
+}
+
+pub async fn update_with_options(
+    pool: &AnyPool,
+    id: i64,
+    patch: ContentPatch,
+    options: PublishingOptions,
+) -> AppResult<Content> {
+    update_content(pool, id, patch, true, options).await
+}
+
+async fn update_content(
+    pool: &AnyPool,
+    id: i64,
+    patch: ContentPatch,
+    can_publish: bool,
+    options: PublishingOptions,
 ) -> AppResult<Content> {
     let current = get_by_id(pool, id)
         .await?
@@ -179,11 +246,10 @@ pub async fn update_with_publish_permission(
     };
 
     let now = now_ts().max(current.updated_at.saturating_add(1));
-    let published_at = if status == "published" {
-        current.published_at.or(Some(now))
-    } else {
-        current.published_at
-    };
+    let published_at = options
+        .published_at
+        .or(current.published_at)
+        .or_else(|| (status == "published").then_some(now));
     let deleted_at = if status == "trash" {
         current.deleted_at.or(Some(now))
     } else {
@@ -196,10 +262,10 @@ pub async fn update_with_publish_permission(
 
     let mut transaction = crate::db::begin_write(pool).await?;
     let update = sqlx::query(
-        "UPDATE contents SET title = ?, slug = ?, body = ?, excerpt = ?, status = ?, \
-                visibility = ?, updated_at = ?, published_at = ?, review_status = ?, \
-                review_notes = ?, allow_comments = ?, deleted_at = ? \
-         WHERE id = ? AND updated_at = ? AND (? OR status != 'published')",
+        "UPDATE contents SET title = $1, slug = $2, body = $3, excerpt = $4, status = $5, \
+                visibility = $6, updated_at = $7, published_at = $8, review_status = $9, \
+                review_notes = $10, allow_comments = $11, deleted_at = $12, metadata = $13 \
+         WHERE id = $14 AND updated_at = $15 AND ($16 OR status != 'published')",
     )
     .bind(&title)
     .bind(&slug)
@@ -213,6 +279,7 @@ pub async fn update_with_publish_permission(
     .bind(&review_notes)
     .bind(allow_comments)
     .bind(deleted_at)
+    .bind(options.metadata(&current.metadata))
     .bind(id)
     .bind(current.updated_at)
     .bind(can_publish)
@@ -231,12 +298,13 @@ pub async fn update_with_publish_permission(
         return Err(AppError::conflict("内容已被其他人修改，请重新读取后再提交"));
     }
 
-    if let Some(tags) = &patch.tags {
-        term::set_tags_tx(&mut transaction, id, tags).await?;
-    }
-    if let Some(category) = &patch.category {
-        term::set_category_tx(&mut transaction, id, Some(category)).await?;
-    }
+    term::set_tags_tx(
+        &mut transaction,
+        id,
+        patch.tags.as_deref(),
+        patch.category.as_deref(),
+    )
+    .await?;
     if body != current.body {
         sync_links_tx(&mut transaction, id, &body).await?;
     }
@@ -263,14 +331,14 @@ pub async fn update_with_publish_permission(
 }
 
 pub(in crate::repo) async fn get_by_id_in_transaction(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     id: i64,
 ) -> AppResult<Option<Content>> {
     Ok(sqlx::query_as::<_, Content>(
         "SELECT id, kind, title, slug, body, excerpt, status, visibility, author_id, created_at, \
                 updated_at, published_at, review_status, review_notes, allow_comments, \
                 source_note_id, promoted_to_id, metadata, deleted_at \
-         FROM contents WHERE id = ?",
+         FROM contents WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&mut **transaction)
@@ -287,7 +355,7 @@ pub(in crate::repo) struct ProposalContentUpdate<'a> {
 }
 
 pub(in crate::repo) async fn apply_proposal_in_transaction(
-    transaction: &mut Transaction<'_, Sqlite>,
+    transaction: &mut Transaction<'_, Any>,
     current: &Content,
     update: ProposalContentUpdate<'_>,
 ) -> AppResult<(Content, i64)> {
@@ -311,8 +379,8 @@ pub(in crate::repo) async fn apply_proposal_in_transaction(
     let now = now_ts().max(current.updated_at.saturating_add(1));
 
     let result = sqlx::query(
-        "UPDATE contents SET title = ?, body = ?, excerpt = ?, updated_at = ? \
-         WHERE id = ? AND updated_at = ? AND (? OR status != 'published')",
+        "UPDATE contents SET title = $1, body = $2, excerpt = $3, updated_at = $4 \
+         WHERE id = $5 AND updated_at = $6 AND ($7 OR status != 'published')",
     )
     .bind(&title)
     .bind(body)
@@ -347,7 +415,7 @@ pub(in crate::repo) async fn apply_proposal_in_transaction(
     Ok((updated, revision_id))
 }
 
-pub async fn publish(pool: &SqlitePool, id: i64, actor: &str) -> AppResult<Content> {
+pub async fn publish(pool: &AnyPool, id: i64, actor: &str) -> AppResult<Content> {
     let current = get_by_id(pool, id)
         .await?
         .ok_or_else(|| AppError::not_found("内容不存在"))?;
@@ -370,7 +438,7 @@ pub async fn publish(pool: &SqlitePool, id: i64, actor: &str) -> AppResult<Conte
 /// Approves and publishes in a single guarded write, so a failed publish never
 /// leaves the review status changed on its own.
 pub async fn approve_and_publish(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     review_notes: Option<&str>,
     actor: &str,
@@ -406,14 +474,14 @@ pub(super) fn ensure_publishable(content: &Content) -> AppResult<()> {
     Ok(())
 }
 
-pub async fn trash(pool: &SqlitePool, id: i64, actor: &str) -> AppResult<Content> {
+pub async fn trash(pool: &AnyPool, id: i64, actor: &str) -> AppResult<Content> {
     trash_with_publish_permission(pool, id, actor, true).await
 }
 
 /// Moves content to the trash. Without `can_publish`, published content is
 /// refused inside the guarded UPDATE, so a concurrent publish cannot slip by.
 pub async fn trash_with_publish_permission(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     actor: &str,
     can_publish: bool,
@@ -432,7 +500,7 @@ pub async fn trash_with_publish_permission(
     .await
 }
 
-pub async fn restore(pool: &SqlitePool, id: i64, actor: &str) -> AppResult<Content> {
+pub async fn restore(pool: &AnyPool, id: i64, actor: &str) -> AppResult<Content> {
     let current = get_by_id(pool, id)
         .await?
         .ok_or_else(|| AppError::not_found("内容不存在"))?;
@@ -454,8 +522,8 @@ pub async fn restore(pool: &SqlitePool, id: i64, actor: &str) -> AppResult<Conte
     .await
 }
 
-pub async fn delete_permanent(pool: &SqlitePool, id: i64) -> AppResult<()> {
-    sqlx::query("DELETE FROM contents WHERE id = ?")
+pub async fn delete_permanent(pool: &AnyPool, id: i64) -> AppResult<()> {
+    sqlx::query("DELETE FROM contents WHERE id = $1")
         .bind(id)
         .execute(pool)
         .await?;
@@ -463,7 +531,7 @@ pub async fn delete_permanent(pool: &SqlitePool, id: i64) -> AppResult<()> {
 }
 
 pub async fn set_review(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     id: i64,
     review_status: &str,
     review_notes: Option<&str>,
@@ -488,8 +556,8 @@ pub async fn set_review(
     // The revision below snapshots `current`, so only write if it is still
     // the stored version.
     let result = sqlx::query(
-        "UPDATE contents SET review_status = ?, review_notes = ?, updated_at = ? \
-         WHERE id = ? AND updated_at = ? AND (? OR status != 'published')",
+        "UPDATE contents SET review_status = $1, review_notes = $2, updated_at = $3 \
+         WHERE id = $4 AND updated_at = $5 AND ($6 OR status != 'published')",
     )
     .bind(review_status)
     .bind(notes)
@@ -520,23 +588,20 @@ pub async fn set_review(
         .ok_or_else(|| AppError::internal("review 后读取内容失败"))
 }
 
-pub async fn unique_slug(
-    pool: &SqlitePool,
-    base: &str,
-    exclude_id: Option<i64>,
-) -> AppResult<String> {
+pub async fn unique_slug(pool: &AnyPool, base: &str, exclude_id: Option<i64>) -> AppResult<String> {
     let base = slugify(base);
     let mut candidate = base.clone();
     let mut counter = 2_i64;
 
     loop {
-        let exists: Option<i64> =
-            sqlx::query_scalar("SELECT id FROM contents WHERE slug = ? AND (? IS NULL OR id != ?)")
-                .bind(&candidate)
-                .bind(exclude_id)
-                .bind(exclude_id)
-                .fetch_optional(pool)
-                .await?;
+        let exists: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM contents WHERE slug = $1 AND ($2 IS NULL OR id != $3)",
+        )
+        .bind(&candidate)
+        .bind(exclude_id)
+        .bind(exclude_id)
+        .fetch_optional(pool)
+        .await?;
 
         if exists.is_none() {
             return Ok(candidate);

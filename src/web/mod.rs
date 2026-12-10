@@ -26,12 +26,28 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(public::home))
         .route("/timeline/all", get(public::home_all))
         .route("/timeline/more", get(public::timeline_more))
+        .route("/api/public/timeline", get(public::timeline_json))
+        .route("/api/public/timeline/all", get(public::timeline_json))
         .route("/archives/{slug}", get(public::post))
+        .route("/api/public/articles/{slug}", get(public::article_json))
+        .route(
+            "/api/public/articles/{slug}/view",
+            post(public::article_view),
+        )
+        .route("/api/public/pages/{slug}", get(public::article_json))
+        .route("/posts/{slug}", get(public::post))
         .route("/pages/{slug}", get(public::page))
-        .route("/categories/{slug}", get(public::category))
+        .route("/categories/{slug}", get(public::legacy_category))
         .route("/tags/{slug}", get(public::tag))
         .route("/archive/{year}/{month}", get(public::archive))
         .route("/search", get(public::search))
+        .route(
+            "/api/public/categories/{slug}",
+            get(public::legacy_category),
+        )
+        .route("/api/public/tags/{slug}", get(public::tag))
+        .route("/api/public/archive/{year}/{month}", get(public::archive))
+        .route("/api/public/search", get(public::search))
         .route("/feed.xml", get(public::feed_rss))
         .route("/atom.xml", get(public::feed_atom))
         .route("/sitemap.xml", get(public::sitemap))
@@ -117,6 +133,10 @@ async fn static_asset(Path(path): Path<String>) -> Response {
             "application/javascript; charset=utf-8",
             include_str!("../../static/timeline.js"),
         ),
+        "article-toc.js" => (
+            "application/javascript; charset=utf-8",
+            include_str!("../../static/article-toc.js"),
+        ),
         "annotations.js" => (
             "application/javascript; charset=utf-8",
             include_str!("../../static/annotations.js"),
@@ -157,8 +177,11 @@ async fn security_headers(request: Request<Body>, next: Next) -> Response {
     let path = request.uri().path();
     let has_session = crate::auth::session_token(request.headers()).is_some();
     let public_asset = path.starts_with("/static/") || path.starts_with("/media/");
-    let private_response =
-        !public_asset && (path.starts_with("/admin") || path == "/mcp" || has_session);
+    let private_response = !public_asset
+        && (path.starts_with("/admin")
+            || path.starts_with("/api/admin/")
+            || path == "/mcp"
+            || has_session);
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
     headers.insert(

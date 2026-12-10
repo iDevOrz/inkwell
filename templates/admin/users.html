@@ -1,0 +1,52 @@
+{% extends "admin/base.html" %}
+{% block title %}用户{% endblock %}
+{% block heading %}用户管理{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-head"><h2>添加用户</h2></div>
+  <form class="stack-form" method="post" action="/admin/users">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <div class="form-row">
+      <label class="field">用户名 <input name="username" required maxlength="128" autocomplete="off"></label>
+      <label class="field">昵称 <input name="display_name" required maxlength="128"></label>
+      <label class="field">电子邮箱 <input name="email" type="email" maxlength="254"></label>
+      <label class="field">角色 <select name="role">{% for (value, label) in roles %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+      <label class="field">初始密码 <input name="password" type="password" required minlength="8" autocomplete="new-password"></label>
+    </div>
+    <button type="submit" class="button">添加用户</button>
+  </form>
+</section>
+
+{% for item in users %}
+<section class="panel">
+  <div class="panel-head"><h2>{{ item.username }}</h2><span class="muted">{{ item.role }}</span></div>
+  <form class="stack-form" method="post" action="/admin/users/{{ item.id }}">
+    <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+    <div class="form-row">
+      <label class="field">昵称 <input name="display_name" value="{{ item.display_name }}" required maxlength="128"></label>
+      <label class="field">电子邮箱 <input name="email" type="email" value="{% if let Some(email) = item.email %}{{ email }}{% endif %}" maxlength="254"></label>
+      {% if item.id == ctx.user.id %}
+        <input name="role" type="hidden" value="admin">
+        <input name="password" type="hidden" value="">
+      {% else %}
+        <label class="field">角色 <select name="role">{% for (value, label) in roles %}<option value="{{ value }}" {% if item.role == *value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        <label class="field">新密码 <input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="留空则保留"></label>
+      {% endif %}
+    </div>
+    <button type="submit" class="button">保存</button>
+  </form>
+  <div class="media-actions">
+    <form method="post" action="/admin/users/{{ item.id }}/revoke" data-confirm="撤销该用户的所有登录会话？">
+      <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+      <button type="submit" class="link-button">撤销登录</button>
+    </form>
+    {% if item.id != ctx.user.id %}
+    <form method="post" action="/admin/users/{{ item.id }}/delete" data-confirm="删除该用户？其内容会转给当前管理员。">
+      <input type="hidden" name="_csrf" value="{{ ctx.csrf }}">
+      <button type="submit" class="link-button danger">删除用户</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

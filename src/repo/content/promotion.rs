@@ -3,7 +3,7 @@
 use super::*;
 
 pub async fn promote_note(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     note_id: i64,
     options: PromoteOptions,
 ) -> AppResult<PromoteResult> {
@@ -24,15 +24,7 @@ pub async fn promote_note(
         if options.sync {
             let terms = term::terms_for_contents(pool, &[note.id]).await?;
             let terms = terms.get(&note.id).cloned().unwrap_or_default();
-            let tags: Vec<String> = terms
-                .iter()
-                .filter(|term| term.kind == "tag")
-                .map(|term| term.name.clone())
-                .collect();
-            let category = terms
-                .iter()
-                .find(|term| term.kind == "category")
-                .map(|term| term.name.clone());
+            let tags: Vec<String> = terms.iter().map(|term| term.name.clone()).collect();
             update_with_publish_permission(
                 pool,
                 post.id,
@@ -41,7 +33,6 @@ pub async fn promote_note(
                     body: Some(note.body.clone()),
                     excerpt: note.excerpt.clone(),
                     tags: Some(tags),
-                    category: Some(category.unwrap_or_default()),
                     actor: options.actor,
                     revision_note: Some("从笔记同步".to_string()),
                     ..Default::default()
@@ -67,18 +58,10 @@ pub async fn promote_note(
     }
     let terms = term::terms_for_contents(pool, &[note.id]).await?;
     let terms = terms.get(&note.id).cloned().unwrap_or_default();
-    let tags: Vec<String> = terms
-        .iter()
-        .filter(|term| term.kind == "tag")
-        .map(|term| term.name.clone())
-        .collect();
-    let category = terms
-        .iter()
-        .find(|term| term.kind == "category")
-        .map(|term| term.name.clone());
+    let tags: Vec<String> = terms.iter().map(|term| term.name.clone()).collect();
 
     let title = options.title.unwrap_or_else(|| note.title.clone());
-    let result = create(
+    let result = super::writes::create_with_promotion(
         pool,
         ContentInput {
             kind: "post".to_string(),
@@ -91,26 +74,27 @@ pub async fn promote_note(
             review_status: Some(note.review_status.clone()),
             review_notes: note.review_notes.clone(),
             allow_comments: Some(note.allow_comments != 0),
-            category,
+            category: None,
             tags,
             author_id: note.author_id,
             actor: options.actor,
             source_note_id: Some(note.id),
         },
+        Some(&note),
     )
     .await;
 
-    let post_id = match result {
-        Ok(id) => id,
+    let (post_id, created) = match result {
+        Ok(id) => (id, true),
         Err(error) => {
             // If another request won the race, return the existing promoted post.
             if let Some(existing) =
-                sqlx::query_scalar::<_, i64>("SELECT id FROM contents WHERE source_note_id = ?")
+                sqlx::query_scalar::<_, i64>("SELECT id FROM contents WHERE source_note_id = $1")
                     .bind(note.id)
                     .fetch_optional(pool)
                     .await?
             {
-                existing
+                (existing, false)
             } else {
                 return Err(error);
             }
@@ -121,17 +105,23 @@ pub async fn promote_note(
         .await?
         .ok_or_else(|| AppError::internal("转为文章后读取失败"))?;
 
-    let now = now_ts().max(note.updated_at.saturating_add(1));
-    sqlx::query("UPDATE contents SET promoted_to_id = ?, updated_at = ? WHERE id = ?")
+    if !created {
+        // Repair a missing backlink left by older versions, without touching
+        // the version of a note already linked by a concurrent promotion.
+        sqlx::query(
+            "UPDATE contents SET promoted_to_id = $1, updated_at = CASE WHEN updated_at >= $2 THEN updated_at + 1 ELSE $2 END \
+             WHERE id = $3 AND promoted_to_id IS NULL AND deleted_at IS NULL AND status != 'trash'",
+        )
         .bind(post_id)
-        .bind(now)
+        .bind(now_ts())
         .bind(note.id)
         .execute(pool)
         .await?;
+    }
 
     Ok(PromoteResult {
         id: post.id,
         slug: post.slug,
-        created: true,
+        created,
     })
 }

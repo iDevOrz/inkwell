@@ -23,6 +23,17 @@
     <label class="field">关键词
       <input type="text" name="site_keywords" value="{{ settings.keywords }}">
     </label>
+    <label class="field">站点头像
+      <input type="url" name="avatar_url" value="{{ settings.avatar_url }}" placeholder="https://…">
+    </label>
+    <label class="field">首页引语
+      <textarea name="home_quotes" rows="6">{{ settings.home_quotes }}</textarea>
+      <span class="field-hint">用空行分隔不同引语。同一条引语可换行。首页每次加载随机选一条。</span>
+    </label>
+    <label class="field">ICP备案号
+      <input type="text" name="icp_number" value="{{ settings.icp_number }}" placeholder="粤ICP备…">
+      <span class="field-hint">显示在页脚并链接至工信部备案网站。留空则隐藏。</span>
+    </label>
     <label class="field">页脚文字
       <input type="text" name="footer_text" value="{{ settings.footer_text }}">
     </label>
@@ -39,6 +50,9 @@
         <span class="field-hint">例如北京时间是 480</span>
       </label>
     </div>
+    <label class="field">RSS/Atom 条数
+      <input type="number" name="feed_size" value="{{ settings.feed_size }}" min="1" max="100" required>
+    </label>
     <label class="checkbox">
       <input type="checkbox" name="feed_full_text" value="1" {% if settings.feed_full_text %}checked{% endif %}>
       RSS/Atom 输出全文
@@ -58,6 +72,24 @@
     <label class="checkbox">
       <input type="checkbox" name="comments_require_email" value="1" {% if settings.comments_require_email %}checked{% endif %}>
       评论必须填写邮箱
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" name="comments_require_url" value="1" {% if settings.comments_require_url %}checked{% endif %}>
+      评论必须填写网址
+    </label>
+    <label class="field">文章发布后多少天关闭评论
+      <input type="number" name="comments_close_days" value="{{ settings.comments_close_days }}" min="0" max="3650" required>
+      <span class="field-hint">填 0 表示一直开放</span>
+    </label>
+  </section>
+
+  <section>
+    <h2>永久链接</h2>
+    <label class="field">文章链接格式
+      <select name="permalink_style">
+        <option value="archives" {% if settings.permalink_style == "archives" %}selected{% endif %}>/archives/文章缩略名</option>
+        <option value="posts" {% if settings.permalink_style == "posts" %}selected{% endif %}>/posts/文章缩略名</option>
+      </select>
     </label>
   </section>
 

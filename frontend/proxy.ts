@@ -1,0 +1,57 @@
+import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
+
+const origin = process.env.INKWELL_API_ORIGIN ?? "http://127.0.0.1:38082";
+
+export async function proxy(request: NextRequest, event: NextFetchEvent) {
+  const { pathname, search } = request.nextUrl;
+  if (!pathname.startsWith("/admin")) {
+    const match = /^\/(?:archives|posts)\/([^/]+)$/.exec(pathname);
+    const prefetch = request.headers.get("purpose") === "prefetch" || request.headers.has("sec-purpose");
+    if (match && request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
+      const view = new URL("/api/public/articles/" + match[1] + "/view", origin);
+      const utmSource = request.nextUrl.searchParams.get("utm_source");
+      if (utmSource && /^[A-Za-z0-9._-]{1,80}$/.test(utmSource)) view.searchParams.set("utm_source", utmSource);
+      const headers = new Headers();
+      for (const field of ["cookie", "referer", "user-agent"]) {
+        const value = request.headers.get(field);
+        if (value) headers.set(field, value);
+      }
+      // Enable only behind an ingress that overwrites X-Forwarded-For.
+      const forwarded = request.headers.get("x-forwarded-for");
+      if (process.env.INKWELL_TRUST_PROXY_HEADERS === "true" && forwarded) {
+        headers.set("x-forwarded-for", forwarded);
+      }
+      event.waitUntil(fetch(view, { method: "POST", headers, cache: "no-store" }).catch((error) => {
+        console.warn("Could not record article view", error);
+      }));
+    }
+    return NextResponse.next();
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    const target = new URL(origin);
+    target.pathname = pathname;
+    target.search = search;
+    return NextResponse.rewrite(target);
+  }
+
+  if (pathname !== "/admin/login") return NextResponse.next();
+
+  // Rust creates and validates the short-lived, HttpOnly login CSRF cookie.
+  const url = new URL("/api/admin/login-form" + search, origin);
+  const upstream = await fetch(url, {
+    headers: { cookie: request.headers.get("cookie") ?? "" },
+    cache: "no-store",
+    redirect: "manual",
+  });
+  if (upstream.status === 303) return NextResponse.redirect(new URL("/admin", request.url), 303);
+  if (!upstream.ok) return new NextResponse("登录服务暂不可用。", { status: 503 });
+  const login: { title: string; csrf: string; next: string; error: string | null } = await upstream.json();
+  const headers = new Headers(request.headers);
+  headers.set("x-inkwell-login", encodeURIComponent(JSON.stringify(login)));
+  const response = NextResponse.next({ request: { headers } });
+  for (const cookie of upstream.headers.getSetCookie()) response.headers.append("set-cookie", cookie);
+  response.headers.set("cache-control", "private, no-store");
+  return response;
+}
+
+export const config = { matcher: ["/admin/:path*", "/archives/:slug", "/posts/:slug"] };

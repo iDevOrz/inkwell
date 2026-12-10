@@ -435,9 +435,6 @@ def parse_article(
         hour=10, minute=0, second=0, tzinfo=TZ
     )
 
-    category_tag = soup.select_one('.article-tag a[href*="/category/"]')
-    category = category_tag.get_text(strip=True) if category_tag else "默认分类"
-
     tags: list[str] = []
     keywords_tag = soup.select_one('meta[name="keywords"]')
     if keywords_tag:
@@ -450,6 +447,12 @@ def parse_article(
         tag = tag_link.get_text(strip=True)
         if tag and tag not in tags:
             tags.append(tag)
+
+    category_link = soup.select_one('.article-tag a[href*="/category/"]')
+    if category_link:
+        category = category_link.get_text(strip=True)
+        if category and category not in tags:
+            tags.append(category)
 
     content = soup.select_one("#post-content")
     if not content:
@@ -465,7 +468,6 @@ def parse_article(
         "title": title,
         "slug": slug,
         "date": published,
-        "category": category,
         "tags": tags,
         "markdown": markdown,
     }
@@ -671,7 +673,6 @@ def main() -> int:
                     "body": article["markdown"],
                     "status": "draft",
                     "visibility": "public",
-                    "category": article["category"],
                     "tags": article["tags"],
                     "allow_comments": True,
                 },

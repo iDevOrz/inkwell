@@ -79,7 +79,9 @@ def main():
     request("/archives/" + slug, headers=headers, opener=anonymous)
     real_ip_headers = {key: value for key, value in headers.items() if key != "X-Forwarded-For"}
     real_ip_headers["X-Real-IP"] = "203.0.113.16"
-    request("/archives/" + slug + "?utm_source=newsletter", headers=real_ip_headers, opener=anonymous)
+    check_real_ip = os.environ.get("INKWELL_TRUST_REAL_IP_HEADER", "").strip().lower() in ("1", "true", "yes", "on")
+    request("/archives/" + slug + "?utm_source=newsletter",
+            headers=real_ip_headers if check_real_ip else headers, opener=anonymous)
     analytics_path = "/api/admin/analytics?article=" + post[1].decode()
     for _ in range(30):
         analytics = json.loads(request(analytics_path))["data"]
@@ -94,7 +96,7 @@ def main():
     enabled = ("1", "true", "yes", "on")
     trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS", "").strip().lower() in enabled
     trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower() in enabled
-    expected_ips = {"analytics.example": "203.0.113.15", ":utm:newsletter": "203.0.113.16"}
+    expected_ips = {"analytics.example": "203.0.113.15", ":utm:newsletter": "203.0.113.16" if check_real_ip else "203.0.113.15"}
     actual_ips = {visit["source"]: visit["ip"] for visit in analytics["recent_visits"]}
     assert actual_ips == (expected_ips if trusted_front and trusted_back else dict.fromkeys(expected_ips))
 

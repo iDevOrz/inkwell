@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
 
 const origin = process.env.INKWELL_API_ORIGIN ?? "http://127.0.0.1:38082";
@@ -16,15 +17,16 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
         const value = request.headers.get(field);
         if (value) headers.set(field, value);
       }
-      // Enable only behind an ingress that overwrites X-Forwarded-For / X-Real-IP.
-      const trustProxyHeaders = /^(?:true|1|yes|on)$/i.test(
-        (process.env.INKWELL_TRUST_PROXY_HEADERS ?? "").trim(),
-      );
-      if (trustProxyHeaders) {
+      // Each enabled header must be overwritten at the trusted ingress.
+      const enabled = (value: string | undefined) => /^(?:true|1|yes|on)$/i.test((value ?? "").trim());
+      if (enabled(process.env.INKWELL_TRUST_PROXY_HEADERS)) {
         const forwarded = request.headers.get("x-forwarded-for");
-        const realIp = request.headers.get("x-real-ip");
-        if (forwarded) headers.set("x-forwarded-for", forwarded);
-        if (realIp) headers.set("x-real-ip", realIp);
+        const realIp = request.headers.get("x-real-ip")?.trim() ?? "";
+        if (enabled(process.env.INKWELL_TRUST_REAL_IP_HEADER) && isIP(realIp)) {
+          headers.set("x-forwarded-for", realIp);
+        } else if (forwarded) {
+          headers.set("x-forwarded-for", forwarded);
+        }
       }
       event.waitUntil(fetch(view, { method: "POST", headers, cache: "no-store" }).catch((error) => {
         console.warn("Could not record article view", error);

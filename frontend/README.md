@@ -46,3 +46,5 @@ npm run start -- --hostname 127.0.0.1 --port 38084
 ### 访问统计的客户端 IP
 
 直连 Rust 时使用实际连接地址。Next.js 部署在可信反向代理后时，入口代理须用客户端地址覆盖传入的 `X-Forwarded-For`，并限制对 Next.js 和 Rust 内部端口的直接访问。完成这些配置后，为 Next.js 设置 `INKWELL_TRUST_PROXY_HEADERS=true`，同时为 Rust 设置 `TRUST_PROXY_HEADERS=true`。Next.js 默认不转发访问统计的 IP；未配置可信入口时，明细显示「未知」。IP 明细只对管理员显示，轮询清理超过 7 天的记录。
+
+如果可信入口会覆盖 `X-Real-IP`，可另设 `INKWELL_TRUST_REAL_IP_HEADER=true`，让 Next.js 优先转发其中的有效 IP。此开关默认关闭。

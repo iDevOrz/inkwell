@@ -32,6 +32,7 @@ services:
     environment:
       INKWELL_API_ORIGIN: http://inkwell:3000
       INKWELL_TRUST_PROXY_HEADERS: "${INKWELL_TRUST_PROXY_HEADERS:-false}"
+      INKWELL_TRUST_REAL_IP_HEADER: "${INKWELL_TRUST_REAL_IP_HEADER:-false}"
     ports:
       - "127.0.0.1:${INKWELL_PORT:-3000}:3000"
     depends_on:

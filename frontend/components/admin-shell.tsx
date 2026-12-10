@@ -65,9 +65,9 @@ export function AdminShell({ site, user, sidebarOpen, csrf, title, actions, chil
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>
-        <header className="flex items-center gap-3 border-b border-border px-5 py-3">
-          <SidebarTrigger aria-label="切换侧栏" />
-          <span className="flex-1 text-sm font-medium">{title}</span>
+        <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2 sm:gap-3 sm:px-5">
+          <SidebarTrigger aria-label="切换侧栏" className="size-11 shrink-0 lg:size-8" />
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
           {actions}
           <ThemeToggle />
         </header>

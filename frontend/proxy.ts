@@ -16,10 +16,15 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
         const value = request.headers.get(field);
         if (value) headers.set(field, value);
       }
-      // Enable only behind an ingress that overwrites X-Forwarded-For.
-      const forwarded = request.headers.get("x-forwarded-for");
-      if (process.env.INKWELL_TRUST_PROXY_HEADERS === "true" && forwarded) {
-        headers.set("x-forwarded-for", forwarded);
+      // Enable only behind an ingress that overwrites X-Forwarded-For / X-Real-IP.
+      const trustProxyHeaders = /^(?:true|1|yes|on)$/i.test(
+        (process.env.INKWELL_TRUST_PROXY_HEADERS ?? "").trim(),
+      );
+      if (trustProxyHeaders) {
+        const forwarded = request.headers.get("x-forwarded-for");
+        const realIp = request.headers.get("x-real-ip");
+        if (forwarded) headers.set("x-forwarded-for", forwarded);
+        if (realIp) headers.set("x-real-ip", realIp);
       }
       event.waitUntil(fetch(view, { method: "POST", headers, cache: "no-store" }).catch((error) => {
         console.warn("Could not record article view", error);

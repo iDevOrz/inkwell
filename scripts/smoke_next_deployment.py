@@ -77,7 +77,9 @@ def main():
         "X-Forwarded-For": "203.0.113.15",
     }
     request("/archives/" + slug, headers=headers, opener=anonymous)
-    request("/archives/" + slug + "?utm_source=newsletter", headers=headers, opener=anonymous)
+    real_ip_headers = {key: value for key, value in headers.items() if key != "X-Forwarded-For"}
+    real_ip_headers["X-Real-IP"] = "203.0.113.16"
+    request("/archives/" + slug + "?utm_source=newsletter", headers=real_ip_headers, opener=anonymous)
     analytics_path = "/api/admin/analytics?article=" + post[1].decode()
     for _ in range(30):
         analytics = json.loads(request(analytics_path))["data"]
@@ -89,10 +91,12 @@ def main():
     assert any(row["dimension"] == "browser" and row["label"] == "Chrome" and row["views"] == 2
                for row in analytics["clients"])
     assert "浏览器与设备".encode() in request("/admin/analytics")
-    trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS") == "true"
-    trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes", "on")
-    expected_ip = "203.0.113.15" if trusted_front and trusted_back else None
-    assert all(visit["ip"] == expected_ip for visit in analytics["recent_visits"])
+    enabled = ("1", "true", "yes", "on")
+    trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS", "").strip().lower() in enabled
+    trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower() in enabled
+    expected_ips = {"analytics.example": "203.0.113.15", ":utm:newsletter": "203.0.113.16"}
+    actual_ips = {visit["source"]: visit["ip"] for visit in analytics["recent_visits"]}
+    assert actual_ips == (expected_ips if trusted_front and trusted_back else dict.fromkeys(expected_ips))
 
     boundary = "deployment-smoke-" + uuid4().hex
     filename = slug + ".png"

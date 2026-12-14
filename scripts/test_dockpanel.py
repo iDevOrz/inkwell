@@ -59,12 +59,14 @@ class Deploy(unittest.TestCase):
             mocks = """
 timeout() { shift; "$@"; }
 flock() { :; }
-git() {
-  if [[ "$*" == *" show "* ]]; then echo "$SHA $B $F"; else echo "$SHA"; fi
-}
 awk() { cat </dev/null; return 0; }
 df() { :; }
 curl() {
+  if [[ "$*" == *git/ref/heads* ]]; then
+    printf '{"object":{"sha":"%s"}}' "$SHA"
+  elif [[ "$*" == *images.lock* ]]; then
+    echo "$SHA $B $F" >manifest
+  fi
   if [[ "$*" == *config* ]]; then
     cat >/dev/null
     echo "$service" >>switched

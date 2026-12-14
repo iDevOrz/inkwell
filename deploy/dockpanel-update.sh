@@ -11,14 +11,16 @@ exec 9>/run/inkwell-deploy.lock
 flock -n 9 || exit 0
 cd "$state"
 if [[ -e pending ]]; then echo "Inspect pending deployment before retrying" >&2; exit 1; fi
-head_sha() { timeout 30 git ls-remote "https://github.com/$repo.git" "refs/heads/$branch" | cut -f1; }
+api=https://api.github.com/repos/$repo
+head_sha() {
+  curl -fsS --retry 1 --max-time 20 "$api/git/ref/heads/$branch" |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["object"]["sha"])'
+}
 release=$(head_sha)
 [[ $release =~ ^[a-f0-9]{40}$ ]]
 if [[ -f current && $(cat current) == "$release" ]]; then exit 0; fi
-if [[ ! -d metadata.git ]]; then git init --bare metadata.git; git --git-dir=metadata.git remote add origin "https://github.com/$repo.git"; fi
-timeout 120 git --git-dir=metadata.git fetch --no-tags --depth=1 --filter=blob:none origin "refs/heads/$branch"
-[[ $(git --git-dir=metadata.git rev-parse FETCH_HEAD) == "$release" ]]
-timeout 60 git --git-dir=metadata.git show "$release:deploy/images.lock" >manifest
+curl -fsS --retry 1 --max-time 20 -H 'Accept: application/vnd.github.raw+json' \
+  "$api/contents/deploy/images.lock?ref=$release" -o manifest
 read -r sha backend frontend other <manifest
 [[ -z $other && $sha =~ ^[a-f0-9]{40}$ && $backend =~ ^sha256:[a-f0-9]{64}$ && $frontend =~ ^sha256:[a-f0-9]{64}$ ]]
 guard() {

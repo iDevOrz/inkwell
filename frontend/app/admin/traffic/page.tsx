@@ -1,3 +1,4 @@
+import { CalendarDays, History, Layers, Activity, ArrowUpRight } from "lucide-react";
 import { AdminShell } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -187,38 +188,45 @@ export default async function TrafficPage({
         {tab === "overview" && (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {["今日 PV", "昨日 PV", "本月 PV", "累计 PV"].map((label, i) => (
-                <Card key={label} className="py-4">
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground">{label}</p>
-                    <p className="mt-1 text-2xl font-semibold tabular-nums">{fmt.format(d.totals[i])}</p>
-                  </CardContent>
-                </Card>
-              ))}
+              {["今日 PV", "昨日 PV", "本月 PV", "累计 PV"].map((label, i) => {
+                const Icon = [Activity, History, CalendarDays, Layers][i];
+                return (
+                  <Card key={label} className="gap-0 rounded-2xl border-foreground/10 p-4 shadow-none sm:p-5">
+                    <div className="flex items-center justify-between text-sm text-muted-foreground">
+                      {label}
+                      <span
+                        className={
+                          "rounded-xl p-2 " +
+                          [
+                            "bg-teal-500/10 text-teal-600 dark:text-teal-300",
+                            "bg-indigo-500/10 text-indigo-600 dark:text-indigo-300",
+                            "bg-sky-500/10 text-sky-600 dark:text-sky-300",
+                            "bg-orange-500/10 text-orange-600 dark:text-orange-300",
+                          ][i]
+                        }
+                      >
+                        <Icon size={17} />
+                      </span>
+                    </div>
+                    <strong className="mt-1 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+                      {fmt.format(d.totals[i])}
+                    </strong>
+                  </Card>
+                );
+              })}
             </div>
-            <Card>
-              <CardHeader>
+            <Card className="gap-4 rounded-2xl border-foreground/10 shadow-none">
+              <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>{d.start === d.end ? "分时" : "每日"}趋势</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  {d.start} 至 {d.end} · 最多 90 天 · 站点时区
+                  {d.start} 至 {d.end} · 站点时区
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex flex-wrap gap-x-10 gap-y-3">
-                  {[
-                    ["浏览量 PV", d.totals[4]],
-                    ["访客 UV", known ? uv : null],
-                    ["独立 IP", identified ? ips : null],
-                  ].map(([name, value]) => (
-                    <div key={name}>
-                      <p className="text-xs text-muted-foreground">{name}</p>
-                      <strong className="text-2xl tabular-nums">
-                        {typeof value === "number" ? fmt.format(value) : "—"}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-                <Trend data={points(d)} />
+                <Trend
+                  data={points(d)}
+                  values={{ pv: d.totals[4], uv: known ? uv : null, ips: identified ? ips : null }}
+                />
                 <p className="text-xs leading-5 text-muted-foreground">
                   PV 自启用全站采集起累计。UV 优先按匿名标识去重，否则按 IP
                   和浏览器标识估算。排名及去重仅使用最近 {d.policy.keep_days} 天保留的明细。
@@ -229,12 +237,25 @@ export default async function TrafficPage({
             <div className="grid gap-4 lg:grid-cols-2">
               {dimensions.map(([key, title]) => {
                 const ranks = d.ranks.filter(([k]) => k === key);
+                const sum = ranks.reduce((n, r) => n + r[2], 0);
+                const palette = [
+                  "#23b59c",
+                  "#8783ef",
+                  "#ee9852",
+                  "#479ee7",
+                  "#da7197",
+                  "#90b74b",
+                  "#b980dc",
+                  "#8b9bb1",
+                ];
+                const ring = key === "channel" && sum > 0;
                 return (
-                  <Card key={key}>
-                    <CardHeader>
+                  <Card key={key} className="min-w-0 rounded-2xl border-foreground/10 shadow-none">
+                    <CardHeader className="flex items-center justify-between">
                       <CardTitle>{title}</CardTitle>
+                      <span className="text-xs text-muted-foreground">{ring ? "渠道占比" : "浏览量"}</span>
                     </CardHeader>
-                    <CardContent className="space-y-3">
+                    <CardContent className={ring ? "flex flex-wrap items-center gap-6" : "space-y-2"}>
                       {!ranks.length && (
                         <p className="text-sm text-muted-foreground">
                           {key === "region" && !d.geo_available
@@ -242,27 +263,80 @@ export default async function TrafficPage({
                             : "暂无数据"}
                         </p>
                       )}
-                      {ranks.map(([, label, count]) => (
-                        <a
-                          key={label}
-                          className="block text-sm hover:underline"
-                          href={url({
-                            tab: "logs",
-                            [key === "region" || key === "channel" ? key : "q"]: label,
-                          })}
-                        >
-                          <span className="flex justify-between gap-4">
-                            <span className="truncate">{sourceName(label)}</span>
-                            <span className="tabular-nums">{fmt.format(count)}</span>
-                          </span>
-                          <span className="mt-1 block h-1 rounded-full bg-muted">
-                            <span
-                              className="block h-full rounded-full bg-primary/70"
-                              style={{ width: (100 * count) / ranks[0][2] + "%" }}
-                            />
-                          </span>
-                        </a>
-                      ))}
+                      {ring && (
+                        <div className="relative mx-auto size-36 shrink-0">
+                          <svg className="-rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                            {ranks.map(([, name, n], i) => {
+                              const share = (100 * n) / sum;
+                              const offset = (100 * ranks.slice(0, i).reduce((v, r) => v + r[2], 0)) / sum;
+                              return (
+                                <circle
+                                  key={name}
+                                  cx="60"
+                                  cy="60"
+                                  r="51"
+                                  pathLength="100"
+                                  stroke={palette[i]}
+                                  strokeWidth="12"
+                                  fill="none"
+                                  strokeDasharray={
+                                    Math.max(share * 0.9, share - (ranks.length === 1 ? 0 : 0.75)) + " 100"
+                                  }
+                                  strokeDashoffset={-offset}
+                                />
+                              );
+                            })}
+                          </svg>
+                          <div className="absolute inset-0 grid place-content-center text-center">
+                            <strong className="text-xl tracking-tight">{fmt.format(sum)}</strong>
+                            <span className="text-xs text-muted-foreground">明细总量</span>
+                          </div>
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1" style={ring ? { flexBasis: 180 } : undefined}>
+                        {ranks.map(([, label, count], i) => (
+                          <a
+                            key={label}
+                            className="group relative flex items-center gap-2 overflow-hidden rounded-lg px-2 py-2 text-sm hover:bg-muted"
+                            href={url({
+                              tab: "logs",
+                              [key === "region" || key === "channel" ? key : "q"]: label,
+                            })}
+                          >
+                            {ring ? (
+                              <span
+                                className="size-2 shrink-0 rounded-full"
+                                style={{ background: palette[i] }}
+                              />
+                            ) : (
+                              <>
+                                <span
+                                  className={
+                                    "absolute inset-y-0 left-0 rounded-lg " +
+                                    (key === "region"
+                                      ? "bg-indigo-500/10"
+                                      : key === "source"
+                                        ? "bg-teal-500/10"
+                                        : "bg-sky-500/10")
+                                  }
+                                  style={{ width: (100 * count) / ranks[0][2] + "%" }}
+                                />
+                                <span className="relative text-xs tabular-nums text-muted-foreground">
+                                  {String(i + 1).padStart(2, "0")}
+                                </span>
+                              </>
+                            )}
+                            <span className="relative flex-1 truncate">{sourceName(label)}</span>
+                            <ArrowUpRight size={13} className="hidden group-hover:block" />
+                            <span className="relative font-medium tabular-nums">{fmt.format(count)}</span>
+                            {ring && (
+                              <span className="w-12 text-right text-xs tabular-nums text-muted-foreground">
+                                {((100 * count) / sum).toFixed(1)}%
+                              </span>
+                            )}
+                          </a>
+                        ))}
+                      </div>
                     </CardContent>
                   </Card>
                 );

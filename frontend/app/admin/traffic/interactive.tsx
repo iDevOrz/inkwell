@@ -1,52 +1,149 @@
 "use client";
 
 import { sourceName } from "./source";
-import { useState } from "react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { useId, useState } from "react";
+import { Area, Bar, CartesianGrid, ComposedChart, XAxis, YAxis } from "recharts";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { ChartSpline, ChartColumn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 const series = {
-  pv: { label: "浏览量", color: "var(--chart)" },
-  uv: { label: "访客", color: "#0891b2" },
-  ips: { label: "独立 IP", color: "#d97706" },
+  pv: { label: "浏览量 PV", theme: { light: "#008770", dark: "#43dfbc" } },
+  uv: { label: "访客 UV", theme: { light: "#5856ce", dark: "#9896ff" } },
+  ips: { label: "独立 IP", theme: { light: "#b85a10", dark: "#ffad69" } },
 };
-export function Trend({
-  data,
-}: {
-  data: { label: string; pv: number; uv: number | null; ips: number | null }[];
-}) {
+type Metric = keyof typeof series;
+const metrics = Object.keys(series) as Metric[];
+type Point = { label: string } & Record<Metric, number | null>;
+export function Trend({ data, values }: { data: Point[]; values: Record<Metric, number | null> }) {
+  const [visible, setVisible] = useState(metrics);
+  const [bars, setBars] = useState(false);
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   return (
-    <>
-      <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-        {Object.entries(series).map(([key, item]) => (
-          <span key={key} className="flex items-center gap-2">
-            <span className="size-2 rounded-full" style={{ background: item.color }} />
-            {item.label}
-          </span>
-        ))}
-      </div>
-      <ChartContainer config={series} className="aspect-auto h-64 w-full">
-        <LineChart data={data} accessibilityLayer margin={{ top: 12, right: 18 }}>
-          <CartesianGrid vertical={false} />
-          <XAxis dataKey="label" minTickGap={24} tickLine={false} axisLine={false} />
-          <YAxis width={36} allowDecimals={false} tickLine={false} axisLine={false} />
-          <ChartTooltip content={<ChartTooltipContent />} />
-          {Object.keys(series).map((key, index) => (
-            <Line
-              key={key}
-              dataKey={key}
-              type="linear"
-              stroke={"var(--color-" + key + ")"}
-              strokeWidth={2}
-              strokeDasharray={index === 2 ? "4 4" : undefined}
-              dot={{ r: 2 }}
-              isAnimationActive={false}
-            />
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1 sm:gap-3">
+          {metrics.map((key, i) => {
+            const on = visible.includes(key);
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                title="切换指标显示"
+                onClick={() =>
+                  setVisible((current) =>
+                    current.includes(key)
+                      ? current.length === 1
+                        ? metrics
+                        : current.filter((k) => k !== key)
+                      : [...current, key],
+                  )
+                }
+                className="rounded-xl border border-transparent px-2 py-2 text-left transition-colors hover:bg-muted aria-pressed:border-foreground/10 aria-pressed:bg-foreground/[.025] aria-[pressed=false]:opacity-50 sm:min-w-32 sm:px-4"
+              >
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span
+                    className={
+                      "size-2 rounded-full " +
+                      [
+                        "bg-[#008770] dark:bg-[#43dfbc]",
+                        "bg-[#5856ce] dark:bg-[#9896ff]",
+                        "bg-[#b85a10] dark:bg-[#ffad69]",
+                      ][i]
+                    }
+                  />
+                  {series[key].label}
+                </span>
+                <strong className="mt-1 block text-xl font-semibold tracking-tight tabular-nums sm:text-2xl">
+                  {values[key]?.toLocaleString("zh-CN") ?? "—"}
+                </strong>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex rounded-lg bg-muted p-1">
+          {[ChartSpline, ChartColumn].map((Icon, i) => (
+            <button
+              type="button"
+              key={i}
+              aria-label={i ? "柱状图" : "面积图"}
+              aria-pressed={bars === !!i}
+              onClick={() => setBars(!!i)}
+              className="rounded-md px-3 py-1.5 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+            >
+              <Icon size={16} />
+            </button>
           ))}
-        </LineChart>
+        </div>
+      </div>
+      <ChartContainer config={series} className="aspect-auto h-64 w-full sm:h-72">
+        <ComposedChart data={data} accessibilityLayer margin={{ top: 12, right: 18, left: 0, bottom: 0 }}>
+          <defs>
+            {metrics.map((key) => (
+              <linearGradient key={key} id={id + key} x1="0" y1="0" x2="0" y2="1">
+                <stop
+                  offset="0%"
+                  stopColor={"var(--color-" + key + ")"}
+                  stopOpacity={key === "pv" ? 0.32 : 0.2}
+                />
+                <stop offset="100%" stopColor={"var(--color-" + key + ")"} stopOpacity={0.01} />
+              </linearGradient>
+            ))}
+          </defs>
+          <CartesianGrid vertical={false} strokeDasharray="3 5" strokeOpacity={0.5} />
+          <XAxis
+            dataKey="label"
+            minTickGap={22}
+            tickMargin={10}
+            tickLine={false}
+            axisLine={false}
+            padding={{ left: 10, right: 10 }}
+          />
+          <YAxis width={40} tickMargin={8} allowDecimals={false} tickLine={false} axisLine={false} />
+          <ChartTooltip
+            cursor={
+              bars
+                ? { fill: "currentColor", fillOpacity: 0.05 }
+                : { stroke: "currentColor", strokeDasharray: "4 4", strokeOpacity: 0.4 }
+            }
+            content={
+              <ChartTooltipContent
+                className="min-w-44 rounded-xl border-foreground/10 bg-popover/95 p-3 shadow-xl backdrop-blur"
+                indicator="dot"
+              />
+            }
+          />
+          {metrics
+            .filter((key) => visible.includes(key))
+            .map((key) => {
+              const color = "var(--color-" + key + ")";
+              return bars ? (
+                <Bar
+                  key={key}
+                  dataKey={key}
+                  fill={color}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={26}
+                  isAnimationActive={false}
+                />
+              ) : (
+                <Area
+                  key={key}
+                  dataKey={key}
+                  type="monotone"
+                  stroke={color}
+                  strokeWidth={2.5}
+                  fill={"url(#" + id + key + ")"}
+                  dot={data.length === 1 ? { r: 4, fill: color } : false}
+                  activeDot={{ r: 5, fill: color, stroke: "var(--card)", strokeWidth: 2 }}
+                  isAnimationActive={false}
+                />
+              );
+            })}
+        </ComposedChart>
       </ChartContainer>
-    </>
+    </div>
   );
 }
 

@@ -7,6 +7,7 @@ use sqlx::FromRow;
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Filter {
+    summary: bool,
     start: String,
     end: String,
     traffic: String,
@@ -121,7 +122,10 @@ pub(super) async fn report(
     let export = f.export.as_deref() == Some("csv");
     let cutoff = now.timestamp() - settings.keep_days * 86400;
     let ip_cutoff = now.timestamp() - 7 * 86400;
-    let rows=sqlx::query_as::<_,Row>("SELECT v.id,v.visited_at,v.path,COALESCE(c.title,'') AS title,
+    let rows = if f.summary {
+        Vec::new()
+    } else {
+        sqlx::query_as::<_,Row>("SELECT v.id,v.visited_at,v.path,COALESCE(c.title,'') AS title,
         CASE WHEN v.visited_at >= $4 THEN v.ip ELSE NULL END AS ip,v.visitor,v.source,v.channel,v.region,v.bot,v.browser,v.platform,v.device,v.agent
         FROM site_visits v LEFT JOIN contents c ON v.content_id=c.id
         WHERE v.day BETWEEN $1 AND $2 AND (v.bot=$3 OR $3=-1) AND v.visited_at >= $5
@@ -130,7 +134,8 @@ pub(super) async fn report(
           CASE WHEN v.visited_at >= $4 THEN COALESCE(v.ip,'') ELSE '' END) LIKE lower($9) ESCAPE '!')
         ORDER BY v.id DESC LIMIT $10 OFFSET $11")
         .bind(&start).bind(&end).bind(bot).bind(ip_cutoff).bind(cutoff).bind(&f.visitor).bind(&f.channel).bind(pattern(&f.region)).bind(pattern(&f.q))
-        .bind(if export{5000i64}else{51}).bind(if export{0}else{(page-1)*50}).fetch_all(db).await?;
+        .bind(if export{5000i64}else{51}).bind(if export{0}else{(page-1)*50}).fetch_all(db).await?
+    };
     if export {
         return Ok((
             [
@@ -246,5 +251,5 @@ pub(super) async fn edit(
         }
         _ => return Err(AppError::bad_request("未知操作")),
     }
-    Ok(Redirect::to("/admin/traffic").into_response())
+    Ok(Redirect::to("/admin").into_response())
 }

@@ -100,13 +100,16 @@ def main():
     actual_ips = {visit["source"]: visit["ip"] for visit in analytics["recent_visits"]}
     assert actual_ips == (expected_ips if trusted_front and trusted_back else dict.fromkeys(expected_ips))
 
+    dashboard = request("/admin")
+    assert "每日趋势".encode() in dashboard.replace(b"<!-- -->", b"")
+    assert "来源渠道".encode() in dashboard and "待审核评论".encode() not in dashboard
     traffic = json.loads(request("/api/admin/traffic?traffic=all"))
     paths = {v["path"] for v in traffic["rows"]}
     assert "/" in paths and any(p.startswith("/tags/") for p in paths)
     assert not any(p.startswith("/admin") for p in paths)
-    assert "全站流量".encode() in request("/admin/traffic")
     assert "导出 CSV".encode() in request("/admin/traffic?tab=logs")
-    assert "采集与保留".encode() in request("/admin/traffic?tab=settings")
+    assert "导出 CSV".encode() in request("/admin?tab=logs")
+    assert "采集与保留".encode() in request("/admin?tab=settings")
     assert slug.encode() in request("/api/admin/traffic?export=csv&traffic=all")
     assert "全站流量".encode() in request("/admin/traffic", {
         "action": "settings", "enabled": "on", "geo": "on", "keep_days": "30",

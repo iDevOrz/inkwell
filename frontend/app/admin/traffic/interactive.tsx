@@ -237,7 +237,7 @@ export function Visits({
                     {r.visitor && (
                       <a
                         className="text-xs underline underline-offset-2"
-                        href={"/admin/traffic?" + range + "&tab=logs&visitor=" + r.visitor}
+                        href={"/admin?" + range + "&tab=logs&visitor=" + r.visitor}
                       >
                         访客轨迹
                       </a>

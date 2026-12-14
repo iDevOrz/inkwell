@@ -81,6 +81,14 @@ async fn admin_filters_exports_and_deletes() {
     assert_eq!(data["rows"][0]["ip"], "192.0.2.7");
     assert!(data["policy"].get("salt").is_none());
     assert!(!text.contains("secret=ignore"));
+    let (_, summary) = app
+        .page("/api/admin/traffic?summary=true", Some(&admin))
+        .await;
+    let overview: serde_json::Value = serde_json::from_str(&summary).unwrap();
+    assert_eq!(overview["start"], data["start"]);
+    assert_eq!(overview["totals"][4], 2);
+    assert_eq!(overview["rows"], serde_json::json!([]));
+    assert!(!summary.contains("192.0.2.7"));
     let id = data["rows"][0]["id"].to_string();
     let (_, csv) = app
         .page("/api/admin/traffic?export=csv", Some(&admin))

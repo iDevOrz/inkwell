@@ -11,6 +11,7 @@ services:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
       MCP_TOKEN: "${MCP_TOKEN:-}"
       MCP_TOKEN_SCOPES: "${MCP_TOKEN_SCOPES:-read,write,review}"
+      INKWELL_GEOIP_DB: "${INKWELL_GEOIP_DB:-}"
       TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-false}"
       RUST_LOG: "${RUST_LOG:-inkwell=info,tower_http=info}"
     volumes:
@@ -31,6 +32,7 @@ services:
         INKWELL_API_ORIGIN: http://inkwell:3000
     environment:
       INKWELL_API_ORIGIN: http://inkwell:3000
+      INKWELL_VISITOR_COOKIE: "${INKWELL_VISITOR_COOKIE:-false}"
       INKWELL_TRUST_PROXY_HEADERS: "${INKWELL_TRUST_PROXY_HEADERS:-false}"
       INKWELL_TRUST_REAL_IP_HEADER: "${INKWELL_TRUST_REAL_IP_HEADER:-false}"
     ports:

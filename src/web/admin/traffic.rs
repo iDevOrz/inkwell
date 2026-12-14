@@ -86,7 +86,13 @@ pub(super) async fn report(
     let settings = policy(db).await?;
     let now = Utc::now().with_timezone(&ctx.site.timezone());
     let today = now.date_naive();
-    let end = f.end.parse::<NaiveDate>().unwrap_or(today).min(today);
+    let end = f
+        .end
+        .parse::<NaiveDate>()
+        .ok()
+        .filter(|day| day.year() >= 1970)
+        .unwrap_or(today)
+        .min(today);
     let start = f
         .start
         .parse::<NaiveDate>()

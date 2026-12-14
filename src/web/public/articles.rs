@@ -370,7 +370,12 @@ pub async fn site_view(
     let parts = path.split('/').collect::<Vec<_>>();
     let page = match parts.as_slice() {
         ["", ""] | ["", "search"] | ["", "timeline", "all"] => None,
-        ["", "tags", tag] if !tag.is_empty() => None,
+        ["", "tags", tag] if !tag.is_empty() => {
+            if term::get_public_by_slug(&state.db, tag).await?.is_none() {
+                return Ok(StatusCode::NO_CONTENT);
+            }
+            None
+        }
         ["", "archive", year, month]
             if year.len() == 4
                 && year.parse::<u16>().is_ok()

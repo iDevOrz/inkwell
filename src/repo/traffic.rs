@@ -46,7 +46,7 @@ pub fn networks(text: &str) -> AppResult<Vec<IpNet>> {
 }
 
 static GEO: LazyLock<Option<maxminddb::Reader<Vec<u8>>>> = LazyLock::new(|| {
-    let path = std::env::var_os("INKWELL_GEOIP_DB")?;
+    let path = std::env::var_os("INKWELL_GEOIP_DB").filter(|v| !v.is_empty())?;
     maxminddb::Reader::open_readfile(path)
         .map_err(|error| tracing::warn!(%error,"GeoIP unavailable"))
         .ok()

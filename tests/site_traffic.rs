@@ -25,7 +25,7 @@ async fn site_coverage_and_privacy() {
     let app = TestApp::with_trusted_proxy().await;
     hit(&app, "/", "").await;
     hit(&app, "/search", "").await;
-    hit(&app, "/tags/rust", &app.session_for("admin").await.cookie).await;
+    hit(&app, "/search", &app.session_for("admin").await.cookie).await;
     let (n, u, ch): (i64, i64, String) =
         sqlx::query_as("SELECT count(*), count(distinct visitor),max(channel) FROM site_visits")
             .fetch_one(&app.pool)
@@ -38,7 +38,7 @@ async fn site_coverage_and_privacy() {
         .unwrap();
     hit(&app, "/", "").await;
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT pv FROM traffic_hours")
+        sqlx::query_scalar::<_, i64>("SELECT CAST(SUM(pv) AS BIGINT) FROM traffic_hours")
             .fetch_one(&app.pool)
             .await
             .unwrap(),
@@ -129,4 +129,59 @@ async fn admin_filters_exports_and_deletes() {
             .unwrap(),
         1
     );
+}
+
+#[tokio::test]
+async fn cookie_deduplication_paging_and_role_checks() {
+    let app = TestApp::with_trusted_proxy().await;
+    let admin = app.session_for("admin").await;
+    let editor = app.session_for("editor").await;
+    assert_eq!(
+        app.get("/api/admin/traffic?export=csv", Some(&editor))
+            .await
+            .status(),
+        403
+    );
+    for i in 0..51 {
+        let cookie = format!("iw_visitor=42dad050-bf34-4a57-96e2-{:012}", i % 2);
+        hit(&app, "/", &cookie).await;
+    }
+    hit(&app, "/tags/does-not-exist", "").await;
+    let (_, body) = app
+        .page(
+            "/api/admin/traffic?page=2&channel=AI%20%E5%8A%A9%E6%89%8B",
+            Some(&admin),
+        )
+        .await;
+    let data: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(data["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(data["unique"][0], 2);
+    assert_eq!(data["unique"][1], 1);
+    assert_eq!(data["more"], false);
+    let today = data["today"].as_str().unwrap();
+    let (_, body) = app
+        .page(
+            &format!("/api/admin/traffic?start={today}&end={today}"),
+            Some(&admin),
+        )
+        .await;
+    let report: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(
+        report["trend"][0][1]
+            .as_i64()
+            .is_some_and(|h| (0..24).contains(&h))
+    );
+    let res = app
+        .post_form(
+            "/admin/traffic",
+            Some(&admin),
+            &[
+                ("csrf", &admin.csrf),
+                ("action", "settings"),
+                ("keep_days", "30"),
+                ("exclusions", "not-an-ip"),
+            ],
+        )
+        .await;
+    assert_eq!(res.status(), 400);
 }

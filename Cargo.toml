@@ -17,6 +17,8 @@ base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
 dotenvy = "0.15"
 include_dir = "0.7"
+ipnet = "2"
+maxminddb = "0.26"
 mime_guess = "2"
 percent-encoding = "2"
 pulldown-cmark = "0.13"

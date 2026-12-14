@@ -66,8 +66,14 @@ pub(super) async fn analytics_page(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
     Query(query): Query<AnalyticsQuery>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
-    let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
+    let section = if uri.path() == "/admin" {
+        "dashboard"
+    } else {
+        "analytics"
+    };
+    let ctx = admin_ctx(&state, &session, section, None, None).await?;
     let data = load_analytics(&state, &ctx, query, false).await?;
     let AnalyticsData {
         days,

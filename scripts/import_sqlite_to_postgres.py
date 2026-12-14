@@ -12,13 +12,14 @@ TABLES = (
     "users", "contents", "terms", "content_terms", "comments", "revisions",
     "links", "media", "sessions", "api_tokens", "settings", "annotations",
     "content_proposals", "content_proposal_versions", "annotation_replies",
-    "article_views", "recent_article_visits",
+    "article_views", "recent_article_visits", "article_client_views",
+    "traffic_policy", "traffic_hours", "site_visits",
 )
 
 SEQUENCED_TABLES = {
     "users", "contents", "terms", "comments", "revisions", "media",
     "api_tokens", "annotations", "content_proposals", "content_proposal_versions",
-    "annotation_replies", "recent_article_visits",
+    "annotation_replies", "recent_article_visits", "site_visits",
 }
 
 

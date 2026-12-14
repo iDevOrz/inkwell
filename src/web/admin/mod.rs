@@ -34,11 +34,11 @@ use crate::util::{
 
 use super::templates::{
     AdminListTemplate, AnnotateTemplate, AnnotationQueueView, AnnotationReplyView, AnnotationView,
-    AnnotationsTemplate, CommentAdminView, CommentsTemplate, ContentFormView, DashboardTemplate,
-    DiffLine, DiffTemplate, EditTemplate, LoginTemplate, MediaTemplate, MediaView,
-    PasswordTemplate, ProfileTemplate, PromotedInfo, ProposalDiffTemplate, ProposalView,
-    ReviewTemplate, ScopeOption, SettingsTemplate, SourceNoteInfo, StatusCount, TermsTemplate,
-    TokenView, TokensTemplate, render, revision_view,
+    AnnotationsTemplate, CommentAdminView, CommentsTemplate, ContentFormView, DiffLine,
+    DiffTemplate, EditTemplate, LoginTemplate, MediaTemplate, MediaView, PasswordTemplate,
+    ProfileTemplate, PromotedInfo, ProposalDiffTemplate, ProposalView, ReviewTemplate, ScopeOption,
+    SettingsTemplate, SourceNoteInfo, StatusCount, TermsTemplate, TokenView, TokensTemplate,
+    render, revision_view,
 };
 use super::views::{
     AdminCtx, actor_label, error_for, notice_for, status_options, visibility_options,
@@ -57,6 +57,7 @@ mod session;
 mod site_settings;
 mod terms;
 mod tokens;
+mod traffic;
 mod users;
 
 use annotations::*;
@@ -76,7 +77,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/login", get(login_page).post(login_submit))
         .route("/api/admin/login-form", get(login_model))
         .route("/admin/logout", post(logout))
-        .route("/admin", get(dashboard))
+        .route("/admin", get(analytics::analytics_page))
         .route("/api/admin/profile", get(profile_page))
         .route("/api/admin/password", get(password_page))
         .route("/api/admin/comments", get(comments_page))
@@ -97,7 +98,7 @@ pub fn router() -> Router<AppState> {
             "/api/admin/content/{kind}/{id}/revisions/{revision_id}",
             get(revision_diff),
         )
-        .route("/api/admin/dashboard", get(dashboard))
+        .route("/api/admin/dashboard", get(dashboard_json))
         .route("/api/admin/tokens", get(tokens_page).post(token_create))
         .route("/api/admin/settings", get(settings_page))
         .route("/api/admin/users", get(users::users_page))
@@ -106,6 +107,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/content/{kind}/{id}/edit", get(content_edit))
         .route("/admin/analytics", get(analytics::analytics_page))
         .route("/api/admin/analytics", get(analytics::analytics_json))
+        .route("/api/admin/traffic", get(traffic::report))
+        .route("/admin/traffic", post(traffic::edit))
         .route(
             "/admin/users",
             get(users::users_page).post(users::user_create),
@@ -185,10 +188,9 @@ async fn admin_ctx(
     AdminCtx::load(state, session, active, notice, error).await
 }
 
-async fn dashboard(
+async fn dashboard_json(
     State(state): State<AppState>,
     AdminSession(session): AdminSession,
-    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
 ) -> AppResult<Response> {
     let ctx = admin_ctx(&state, &session, "dashboard", None, None).await?;
     let stats = stats::load(&state.db).await?;
@@ -224,53 +226,43 @@ async fn dashboard(
     )
     .await?;
 
-    if uri.path() == "/api/admin/dashboard" {
-        let summaries = |items: &[crate::models::ContentSummary]| -> Vec<_> {
-            items
-                .iter()
-                .map(|item| {
-                    json!({
-                        "id": item.content.id,
-                        "title": item.content.title,
-                        "url": item.content.admin_url(),
-                        "status": item.content.status_label(),
-                        "date": item.updated_label,
-                    })
-                })
-                .collect()
-        };
-        let comments: Vec<_> = comments
+    // Retain the previous read API for existing clients.
+    let summaries = |items: &[crate::models::ContentSummary]| -> Vec<_> {
+        items
             .iter()
-            .map(|item: &CommentAdminView| {
+            .map(|item| {
                 json!({
-                    "id": item.id,
-                    "author": item.author,
-                    "body": item.body,
-                    "title": item.content_title,
-                    "url": item.content_admin_url,
-                    "date": item.created_label,
+                    "id": item.content.id,
+                    "title": item.content.title,
+                    "url": item.content.admin_url(),
+                    "status": item.content.status_label(),
+                    "date": item.updated_label,
                 })
             })
-            .collect();
-        return Ok(Json(json!({
-            "site_title": ctx.site.title,
-            "user": ctx.user,
-            "csrf": ctx.csrf,
-            "stats": stats,
-            "reviews": summaries(&reviews),
-            "recent_posts": summaries(&recent_posts),
-            "comments": comments,
-        }))
-        .into_response());
-    }
-
-    Ok(render(DashboardTemplate {
-        ctx,
-        stats,
-        reviews,
-        comments,
-        recent_posts,
-    })?
+            .collect()
+    };
+    let comments: Vec<_> = comments
+        .iter()
+        .map(|item: &CommentAdminView| {
+            json!({
+                "id": item.id,
+                "author": item.author,
+                "body": item.body,
+                "title": item.content_title,
+                "url": item.content_admin_url,
+                "date": item.created_label,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "site_title": ctx.site.title,
+        "user": ctx.user,
+        "csrf": ctx.csrf,
+        "stats": stats,
+        "reviews": summaries(&reviews),
+        "recent_posts": summaries(&recent_posts),
+        "comments": comments,
+    }))
     .into_response())
 }
 

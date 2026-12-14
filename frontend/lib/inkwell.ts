@@ -159,7 +159,7 @@ export type AdminContext = {
   sidebarOpen: boolean;
 };
 
-export async function adminData<T>(apiPath: string, returnPath: string): Promise<T & AdminContext> {
+export async function adminData<T>(apiPath: string, returnPath: string, forbiddenPath = "/"): Promise<T & AdminContext> {
   const jar = await cookies();
   const response = await fetch(new URL("/api/admin/" + apiPath, apiOrigin), {
     headers: { cookie: sessionCookies(jar) }, cache: "no-store", redirect: "manual",
@@ -167,7 +167,7 @@ export async function adminData<T>(apiPath: string, returnPath: string): Promise
   if (response.status === 401 || response.status === 303) {
     redirect("/admin/login?next=" + encodeURIComponent(returnPath));
   }
-  if (response.status === 403) redirect("/");
+  if (response.status === 403) redirect(forbiddenPath);
   if (response.status === 404) notFound();
   if (!response.ok) throw new Error(`Admin API failed (${response.status})`);
   return { ...await response.json(), sidebarOpen: jar.get("sidebar_state")?.value !== "false" };

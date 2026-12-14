@@ -1,0 +1,208 @@
+//! Short-lived visitor identifiers and a separate, anonymous hourly counter.
+use super::analytics::Client;
+use crate::{
+    error::{AppError, AppResult},
+    util::{now_ts, random_token, sha256_hex},
+};
+use chrono::Timelike;
+use ipnet::IpNet;
+use sqlx::{AnyPool, FromRow};
+use std::{net::IpAddr, sync::LazyLock};
+
+#[derive(FromRow, serde::Serialize)]
+pub struct Policy {
+    pub enabled: i64,
+    pub geo: i64,
+    pub keep_days: i64,
+    pub exclusions: String,
+    #[serde(skip)]
+    salt: String,
+}
+pub async fn policy(db: &AnyPool) -> AppResult<Policy> {
+    let select = || sqlx::query_as::<_, Policy>("SELECT * FROM traffic_policy WHERE id=1");
+    if let Some(p) = select().fetch_optional(db).await? {
+        return Ok(p);
+    }
+    sqlx::query("INSERT INTO traffic_policy(id,salt) VALUES(1,$1) ON CONFLICT(id) DO NOTHING")
+        .bind(random_token(32))
+        .execute(db)
+        .await?;
+    Ok(select().fetch_one(db).await?)
+}
+
+pub fn networks(text: &str) -> AppResult<Vec<IpNet>> {
+    if text.len() > 4096 {
+        return Err(AppError::bad_request("排除列表过长"));
+    }
+    text.lines()
+        .map(|s| s.split('#').next().unwrap_or("").trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse::<IpNet>()
+                .or_else(|_| s.parse::<IpAddr>().map(IpNet::from))
+                .map_err(|_| AppError::bad_request("请填写有效 IP 或 CIDR"))
+        })
+        .collect()
+}
+
+static GEO: LazyLock<Option<maxminddb::Reader<Vec<u8>>>> = LazyLock::new(|| {
+    let path = std::env::var_os("INKWELL_GEOIP_DB").filter(|v| !v.is_empty())?;
+    maxminddb::Reader::open_readfile(path)
+        .map_err(|error| tracing::warn!(%error,"GeoIP unavailable"))
+        .ok()
+});
+pub fn geo_available() -> bool {
+    GEO.is_some()
+}
+fn location(ip: IpAddr) -> String {
+    let Some(city) = GEO
+        .as_ref()
+        .and_then(|db| db.lookup::<maxminddb::geoip2::City>(ip).ok().flatten())
+    else {
+        return String::new();
+    };
+    [
+        city.country.and_then(|c| c.names),
+        city.subdivisions.and_then(|l| l.into_iter().next()?.names),
+        city.city.and_then(|c| c.names),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|names| names.get("zh-CN").or_else(|| names.get("en")).copied())
+    .collect::<Vec<_>>()
+    .join(" / ")
+}
+fn channel(s: &str) -> &'static str {
+    if s == ":internal" {
+        return "站内";
+    }
+    if s == ":unknown" {
+        return "无来源";
+    }
+    if s.starts_with(":utm:") {
+        return "UTM";
+    }
+    let belongs = |hosts: &[&str]| {
+        hosts
+            .iter()
+            .any(|h| s == *h || s.strip_suffix(h).is_some_and(|p| p.ends_with('.')))
+    };
+    if belongs(&[
+        "chatgpt.com",
+        "chat.openai.com",
+        "perplexity.ai",
+        "gemini.google.com",
+        "claude.ai",
+        "deepseek.com",
+        "doubao.com",
+        "kimi.com",
+    ]) {
+        "AI 助手"
+    } else if belongs(&[
+        "google.com",
+        "google.com.hk",
+        "baidu.com",
+        "bing.com",
+        "duckduckgo.com",
+        "sogou.com",
+        "yahoo.com",
+    ]) {
+        "搜索引擎"
+    } else if belongs(&[
+        "weibo.com",
+        "zhihu.com",
+        "x.com",
+        "t.co",
+        "reddit.com",
+        "weixin.qq.com",
+        "facebook.com",
+        "bilibili.com",
+    ]) {
+        "社交媒体"
+    } else {
+        "外部网站"
+    }
+}
+
+pub struct Event<'a> {
+    pub path: &'a str,
+    pub content: Option<i64>,
+    pub article: bool,
+    pub source: &'a str,
+    pub agent: &'a str,
+    pub ip: Option<&'a str>,
+    pub cookie: Option<String>,
+    pub timezone: chrono::FixedOffset,
+}
+pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
+    let p = policy(db).await?;
+    let ip =
+        e.ip.and_then(|s| s.parse::<IpAddr>().ok())
+            .map(|v| v.to_canonical());
+    if p.enabled == 0
+        || ip.is_some_and(|i| {
+            networks(&p.exclusions).is_ok_and(|nets| nets.iter().any(|n| n.contains(&i)))
+        })
+    {
+        return Ok(());
+    }
+    let client = Client::from_user_agent(e.agent);
+    let hash = |v: String| sha256_hex(&format!("{}:{v}", p.salt));
+    let visitor = e
+        .cookie
+        .filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+        .map(|v| hash(format!("cookie:{v}")))
+        .or_else(|| ip.map(|i| hash(format!("fallback:{i}:{}", e.agent))));
+    let region = ip.filter(|_| p.geo != 0).map(location).unwrap_or_default();
+    let now = chrono::Utc::now().with_timezone(&e.timezone);
+    let day = now.date_naive();
+    let hour = i64::from(now.hour());
+    let bot = i64::from(client.is_bot);
+    let mut tx = crate::db::begin_write(db).await?;
+    let mut article_visit = None;
+    if e.article
+        && let Some(id) = e.content
+    {
+        article_visit = super::analytics::record(&mut tx, day, id, e.source, e.ip, &client).await?;
+        if article_visit.is_none() {
+            return Ok(());
+        }
+    }
+    sqlx::query(
+        "INSERT INTO traffic_hours(day,hour,bot,pv) VALUES ($1,$2,$3,1)
+        ON CONFLICT(day,hour,bot) DO UPDATE SET pv=traffic_hours.pv+1",
+    )
+    .bind(day.to_string())
+    .bind(hour)
+    .bind(bot)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO site_visits(visited_at,day,hour,path,content_id,article_visit,visitor,ip_key,ip,source,channel,region,bot,browser,platform,device,agent)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
+        .bind(now.timestamp()).bind(day.to_string()).bind(hour).bind(e.path).bind(e.content).bind(article_visit)
+        .bind(visitor).bind(ip.map(|i|hash(format!("ip:{i}")))).bind(ip.map(|i|i.to_string())).bind(e.source)
+        .bind(channel(e.source)).bind(region).bind(bot).bind(client.browser).bind(client.platform).bind(client.device).bind(e.agent)
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn purge(db: &AnyPool) -> AppResult<()> {
+    let days = policy(db).await?.keep_days;
+    let mut tx = crate::db::begin_write(db).await?;
+    let cutoff = now_ts() - days * 86400;
+    sqlx::query("DELETE FROM recent_article_visits WHERE visited_at < $1")
+        .bind(cutoff.max(now_ts() - 7 * 86400))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE site_visits SET ip=NULL WHERE visited_at < $1 AND ip IS NOT NULL")
+        .bind(now_ts() - 7 * 86400)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM site_visits WHERE visited_at < $1")
+        .bind(cutoff)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}

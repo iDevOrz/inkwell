@@ -1,65 +1,228 @@
 import { AdminShell } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { adminData } from "@/lib/inkwell";
+import { Visits } from "./traffic/interactive";
+import { TrafficOverview, shift, type Report } from "./traffic/overview";
 
-export const metadata = { title: "仪表盘 · Inkwell" };
+export const metadata = { title: "全站流量 · Inkwell", robots: { index: false, follow: false } };
 
-const metrics = [
-  ["published_posts", "已发布文章"], ["drafts", "草稿"], ["notes", "笔记"],
-  ["pending_comments", "待审核评论"], ["pending_reviews", "待审阅"], ["media", "媒体文件"],
-] as const;
-
-type Row = { id: number; title: string; url: string; date: string };
-type Dashboard = {
-  stats: Record<(typeof metrics)[number][0], number>;
-  reviews: Row[];
-  recent_posts: Row[];
-  comments: (Row & { author: string; body: string })[];
-};
-
-export default async function Dashboard() {
-  const data = await adminData<Dashboard>("dashboard", "/admin");
+const path = "/admin";
+const input = "rounded-md border bg-background px-3 h-9 text-sm min-w-0";
+const tabs = [
+  ["overview", "数据概览"],
+  ["logs", "访问记录"],
+  ["settings", "统计设置"],
+];
+export default async function TrafficPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[]>>;
+}) {
+  const params = await searchParams;
+  const query = new URLSearchParams();
+  for (const field of ["q", "visitor", "region", "channel", "traffic", "start", "end", "page"]) {
+    const v = params[field];
+    if (typeof v === "string" && v.length <= 200 && v && (field !== "page" || /^[1-9][0-9]{0,5}$/.test(v)))
+      query.set(field, v);
+  }
+  const tab = params.tab === "settings" || params.tab === "logs" ? params.tab : "overview";
+  const apiQuery = new URLSearchParams(query);
+  if (tab !== "logs") apiQuery.set("summary", "true");
+  const d = await adminData<Report>(
+    "traffic?" + apiQuery,
+    path + "?" + new URLSearchParams({ ...Object.fromEntries(query), tab }),
+    "/admin/posts",
+  );
+  const traffic = query.get("traffic") || "readers";
+  const range = new URLSearchParams({ start: d.start, end: d.end, traffic }).toString();
+  const url = (extra: Record<string, string>) =>
+    path + "?" + new URLSearchParams({ start: d.start, end: d.end, traffic, tab, ...extra });
+  const shortcuts = [
+    ["今天", d.today, d.today],
+    ["昨天", shift(d.today, -1), shift(d.today, -1)],
+    ["近 7 天", shift(d.today, -6), d.today],
+    ["近 30 天", shift(d.today, -29), d.today],
+    ["本月", d.today.slice(0, 8) + "01", d.today],
+  ];
+  const filter = Object.fromEntries(query);
   return (
-    <AdminShell site={data.site_title} user={data.user} sidebarOpen={data.sidebarOpen} csrf={data.csrf} title="仪表盘">
-      <div className="@container/dashboard mx-auto w-full min-w-0 max-w-7xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
-        <div className="flex flex-wrap gap-2">
-          <Button asChild><a href="/admin/posts/new">写文章</a></Button>
-          <Button variant="outline" asChild><a href="/admin/notes/new">记笔记</a></Button>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5 @min-[30rem]/dashboard:grid-cols-3 @min-[60rem]/dashboard:grid-cols-6">
-          {metrics.map(([key, label]) => <Card key={key} className="min-w-0 py-3 sm:py-4"><CardContent className="min-w-0 px-3 sm:px-4">
-            <p className="text-sm text-muted-foreground">{label}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums [overflow-wrap:anywhere] sm:text-3xl">{data.stats[key]}</p>
-          </CardContent></Card>)}
-        </div>
-        <div className="grid min-w-0 gap-4 @min-[45rem]/dashboard:grid-cols-2">
-          <Queue title="内容审阅" href="/admin/review" items={data.reviews} />
-          <Queue title="待审核评论" href="/admin/comments" items={data.comments} />
-        </div>
-        <Queue title="最近更新" href="/admin/posts" items={data.recent_posts} />
+    <AdminShell title="全站流量" site={d.site_title} user={d.user} csrf={d.csrf} sidebarOpen={d.sidebarOpen}>
+      <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5 px-4 py-6 sm:px-7">
+        <nav aria-label="流量分析" className="flex flex-wrap items-center gap-5 border-b text-sm">
+          {tabs.map(([key, title]) => (
+            <a
+              key={key}
+              href={url({ tab: key })}
+              aria-current={tab === key ? "page" : undefined}
+              className="border-b-2 border-transparent pb-3 text-muted-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+            >
+              {title}
+            </a>
+          ))}
+          <a href="/admin/analytics" className="ml-auto pb-3 text-muted-foreground">
+            文章统计 →
+          </a>
+        </nav>
+        {d.policy.enabled === 0 && (
+          <p role="status" className="text-sm text-amber-600">
+            统计采集已暂停，已有数据仍可查询。
+          </p>
+        )}
+        {tab !== "settings" && (
+          <form className="flex flex-wrap items-center gap-2" action={path}>
+            <input type="hidden" name="tab" value={tab} />
+            {shortcuts.map(([name, start, end]) => (
+              <a
+                key={name}
+                href={url({ ...filter, page: "1", start, end })}
+                className={
+                  "rounded-md px-2 py-2 text-sm " +
+                  (d.start === start && d.end === end ? "bg-muted font-medium" : "text-muted-foreground")
+                }
+              >
+                {name}
+              </a>
+            ))}
+            <input
+              className={input}
+              type="date"
+              aria-label="开始日期"
+              name="start"
+              max={d.today}
+              defaultValue={d.start}
+            />
+            <span className="text-muted-foreground">至</span>
+            <input
+              className={input}
+              type="date"
+              aria-label="结束日期"
+              name="end"
+              max={d.today}
+              defaultValue={d.end}
+            />
+            <select className={input} name="traffic" defaultValue={traffic} aria-label="流量类型">
+              <option value="readers">排除疑似机器人</option>
+              <option value="all">全部流量</option>
+              <option value="bots">仅疑似机器人</option>
+            </select>
+            {tab === "logs" && (
+              <>
+                <div className="basis-full" />
+                <input
+                  className={input + " grow"}
+                  name="q"
+                  defaultValue={filter.q}
+                  aria-label="检索日志"
+                  placeholder="IP、标题、路径、来源、设备或 UA"
+                />
+                <input
+                  className={input}
+                  name="region"
+                  aria-label="地域"
+                  placeholder="国家、省份或城市"
+                  defaultValue={filter.region}
+                />
+                <select className={input} name="channel" aria-label="渠道" defaultValue={filter.channel}>
+                  <option value="">全部渠道</option>
+                  {["站内", "无来源", "AI 助手", "搜索引擎", "社交媒体", "UTM", "外部网站"].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+                {filter.visitor && (
+                  <>
+                    <input name="visitor" type="hidden" value={filter.visitor} />
+                    <span className="text-sm">已限定同一访客</span>
+                  </>
+                )}
+                <a className="px-2 text-sm underline" href={url({})}>
+                  清除条件
+                </a>
+              </>
+            )}
+            <Button type="submit">应用筛选</Button>
+          </form>
+        )}
+        {tab === "overview" && <TrafficOverview d={d} traffic={traffic} />}
+        {tab === "logs" && (
+          <Card className="min-w-0">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle>访问记录</CardTitle>
+              <a
+                className="text-sm underline"
+                href={"/api/admin/traffic?" + new URLSearchParams({ ...filter, export: "csv" })}
+              >
+                导出 CSV（最新 5,000 条）
+              </a>
+            </CardHeader>
+            <CardContent>
+              <p className="mb-4 text-xs text-muted-foreground">
+                每页 50 条 · 明细保留 {d.policy.keep_days} 天 · 原始 IP 最多保留 7 天 · 点击客户端查看 UA
+              </p>
+              <Visits rows={d.rows} offset={d.offset} csrf={d.csrf} range={range} />
+              <nav className="mt-4 flex justify-end gap-5 text-sm" aria-label="日志分页">
+                {d.page > 1 && <a href={url({ ...filter, page: String(d.page - 1) })}>上一页</a>}第 {d.page}{" "}
+                页{d.more && <a href={url({ ...filter, page: String(d.page + 1) })}>下一页</a>}
+              </nav>
+            </CardContent>
+          </Card>
+        )}
+        {tab === "settings" && (
+          <Card className="max-w-2xl">
+            <CardHeader>
+              <CardTitle>采集与保留</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form action="/admin/traffic" method="post" className="space-y-5 text-sm">
+                <input type="hidden" name="csrf" value={d.csrf} />
+                <input type="hidden" name="action" value="settings" />
+                <label className="block">
+                  <input type="checkbox" name="enabled" defaultChecked={!!d.policy.enabled} />{" "}
+                  采集公开页面与文章访问
+                </label>
+                <label className="block">
+                  <input type="checkbox" name="geo" defaultChecked={!!d.policy.geo} /> 启用离线地域解析
+                </label>
+                <p className="text-muted-foreground">
+                  {d.geo_available
+                    ? "地域库已加载"
+                    : "尚未加载地域库。将 INKWELL_GEOIP_DB 指向本地 City MMDB 文件并重启后端。"}
+                </p>
+                <label className="block">
+                  访问明细保留天数{" "}
+                  <input
+                    type="number"
+                    className={input + " w-24"}
+                    required
+                    min={1}
+                    max={90}
+                    name="keep_days"
+                    defaultValue={d.policy.keep_days}
+                  />
+                </label>
+                <p className="text-muted-foreground">
+                  缩短保留期会立即清理过期明细，无法恢复。原始 IP 最多保留 7 天，匿名浏览量持续保留。
+                </p>
+                <label className="block">
+                  排除 IP 或网段
+                  <textarea
+                    name="exclusions"
+                    rows={5}
+                    maxLength={4096}
+                    className="mt-2 block w-full rounded-md border bg-background p-3 font-mono"
+                    placeholder="192.0.2.1&#10;2001:db8::/32"
+                    defaultValue={d.policy.exclusions}
+                  />
+                </label>
+                <p className="text-muted-foreground">
+                  每行一个 IP 或 CIDR，可用 # 添加注释。排除规则仅影响新记录。已登录的内容管理人员始终排除。
+                </p>
+                <Button type="submit">保存设置</Button>
+              </form>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </AdminShell>
-  );
-}
-
-function Queue({ title, href, items }: { title: string; href: string; items: (Row & { body?: string; author?: string })[] }) {
-  return (
-    <Card className="min-w-0 gap-2 py-3 sm:py-4">
-      <CardHeader className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 sm:px-5">
-        <h2 className="min-w-0 text-sm font-semibold sm:text-base">{title}</h2>
-        <Button variant="ghost" size="sm" asChild className="shrink-0"><a href={href}>查看全部</a></Button>
-      </CardHeader>
-      <CardContent className="min-w-0 px-4 sm:px-5">
-        {items.length === 0 ? <p className="text-sm text-muted-foreground">暂无内容。</p> :
-        <ul className="divide-y divide-border [overflow-wrap:anywhere]">
-          {items.map((item) => <li key={item.id} className="py-2 text-sm">
-            <a className="font-medium hover:underline" href={item.url}>{item.author && item.author + " · "}{item.title}</a>
-            {item.body && <p className="line-clamp-2">{item.body}</p>}
-            <p className="text-xs text-muted-foreground">{item.date}</p>
-          </li>)}
-        </ul>}
-      </CardContent>
-    </Card>
   );
 }

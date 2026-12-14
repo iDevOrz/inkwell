@@ -4,8 +4,8 @@ use serde::Serialize;
 
 use crate::error::AppResult;
 use crate::models::{
-    ApiToken, CommentWithContent, ContentSummary, ContentView, Media, Pagination, Revision, Stats,
-    Term, TermWithCount, TimelinePost,
+    ApiToken, CommentWithContent, ContentSummary, ContentView, Media, Pagination, Revision, Term,
+    TermWithCount, TimelinePost,
 };
 use crate::settings::SiteSettings;
 
@@ -94,16 +94,6 @@ pub struct LoginTemplate {
     pub next: String,
     pub csrf: String,
     pub username: String,
-}
-
-#[derive(Template)]
-#[template(path = "admin/dashboard.html")]
-pub struct DashboardTemplate {
-    pub ctx: AdminCtx,
-    pub stats: Stats,
-    pub reviews: Vec<ContentSummary>,
-    pub comments: Vec<CommentAdminView>,
-    pub recent_posts: Vec<ContentSummary>,
 }
 
 #[derive(Debug, Clone, Serialize)]

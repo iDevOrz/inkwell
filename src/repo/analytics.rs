@@ -65,10 +65,10 @@ pub struct VisitFilter {
 }
 
 pub struct Client {
-    browser: &'static str,
-    platform: &'static str,
-    device: &'static str,
-    is_bot: bool,
+    pub(super) browser: &'static str,
+    pub(super) platform: &'static str,
+    pub(super) device: &'static str,
+    pub(super) is_bot: bool,
 }
 
 impl Client {
@@ -144,22 +144,17 @@ impl Client {
 pub const RETENTION_SECONDS: i64 = 7 * 86_400;
 
 pub async fn purge(pool: &AnyPool) -> AppResult<()> {
-    sqlx::query("DELETE FROM recent_article_visits WHERE visited_at < $1")
-        .bind(crate::util::now_ts() - RETENTION_SECONDS)
-        .execute(pool)
-        .await?;
-    Ok(())
+    super::traffic::purge(pool).await
 }
 
-pub async fn record(
-    pool: &AnyPool,
+pub(super) async fn record(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
     day: NaiveDate,
     id: i64,
     source: &str,
     ip: Option<&str>,
-    client: Client,
-) -> AppResult<()> {
-    let mut tx = crate::db::begin_write(pool).await?;
+    client: &Client,
+) -> AppResult<Option<i64>> {
     let result = sqlx::query(
         "INSERT INTO article_views (day, content_id, source, views, bot_views)
          SELECT $1, id, $2, 1, $3 FROM contents
@@ -172,13 +167,13 @@ pub async fn record(
     .bind(source)
     .bind(i64::from(client.is_bot))
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     if result.rows_affected() > 0 {
-        sqlx::query(
+        let visit = sqlx::query_scalar(
             "INSERT INTO recent_article_visits
              (visited_at, day, content_id, source, ip, is_bot, browser, platform, device)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
         .bind(crate::util::now_ts())
         .bind(day.to_string())
@@ -189,7 +184,7 @@ pub async fn record(
         .bind(client.browser)
         .bind(client.platform)
         .bind(client.device)
-        .execute(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         sqlx::query(
             "INSERT INTO article_client_views
@@ -205,11 +200,11 @@ pub async fn record(
         .bind(client.platform)
         .bind(client.device)
         .bind(i64::from(client.is_bot))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
+        return Ok(Some(visit));
     }
-    tx.commit().await?;
-    Ok(())
+    Ok(None)
 }
 
 #[derive(serde::Serialize)]

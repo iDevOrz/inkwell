@@ -24,6 +24,7 @@ static VEDITOR_DIR: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/static/vditor");
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(public::home))
+        .route("/api/public/site-view", post(public::site_view))
         .route("/timeline/all", get(public::home_all))
         .route("/timeline/more", get(public::timeline_more))
         .route("/api/public/timeline", get(public::timeline_json))

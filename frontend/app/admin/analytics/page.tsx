@@ -57,6 +57,7 @@ export default async function AnalyticsPage({ searchParams }: {
     <AdminShell site={site_title} user={user} sidebarOpen={sidebarOpen} csrf={csrf} title="访问统计">
       <div className="w-full min-w-0 space-y-5 px-4 py-6 sm:px-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
+          {user.role === "admin" && <a className="text-sm underline underline-offset-4" href="/admin/traffic">全站流量与访问记录 →</a>}
           <nav aria-label="统计周期" className="flex gap-1 rounded-lg border border-border bg-muted p-1">
             {[7, 30, 90].map((period) => (
               <Button key={period} size="sm" variant={period === data.days ? "outline" : "ghost"} asChild>

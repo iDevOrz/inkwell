@@ -63,3 +63,70 @@ async fn site_coverage_and_privacy() {
         400
     );
 }
+
+#[tokio::test]
+async fn admin_filters_exports_and_deletes() {
+    let app = TestApp::with_trusted_proxy().await;
+    let admin = app.session_for("admin").await;
+    hit(&app, "/search", "").await;
+    hit(&app, "/", "").await;
+    assert_ne!(app.get("/api/admin/traffic", None).await.status(), 200);
+    let (status, text) = app.page("/api/admin/traffic?q=search", Some(&admin)).await;
+    assert_eq!(status, 200, "{text}");
+    let data: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(data["totals"][4], 2);
+    assert_eq!(data["unique"][0], 1);
+    assert_eq!(data["unique"][1], 1);
+    assert_eq!(data["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(data["rows"][0]["ip"], "192.0.2.7");
+    assert!(data["policy"].get("salt").is_none());
+    assert!(!text.contains("secret=ignore"));
+    let id = data["rows"][0]["id"].to_string();
+    let (_, csv) = app
+        .page("/api/admin/traffic?export=csv", Some(&admin))
+        .await;
+    assert!(csv.contains("/search"));
+    let action = "/admin/traffic";
+    assert_ne!(
+        app.post_form(
+            action,
+            Some(&admin),
+            &[("csrf", "bad"), ("action", "delete"), ("ids", &id)]
+        )
+        .await
+        .status(),
+        303
+    );
+    assert_eq!(
+        app.post_form(
+            action,
+            Some(&admin),
+            &[("csrf", &admin.csrf), ("action", "delete"), ("ids", &id)]
+        )
+        .await
+        .status(),
+        303
+    );
+    assert_eq!(
+        app.post_form(
+            action,
+            Some(&admin),
+            &[
+                ("csrf", &admin.csrf),
+                ("action", "settings"),
+                ("keep_days", "5")
+            ]
+        )
+        .await
+        .status(),
+        303
+    );
+    hit(&app, "/", "").await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM site_visits")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap(),
+        1
+    );
+}

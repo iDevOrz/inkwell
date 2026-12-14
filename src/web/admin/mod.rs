@@ -57,6 +57,7 @@ mod session;
 mod site_settings;
 mod terms;
 mod tokens;
+mod traffic;
 mod users;
 
 use annotations::*;
@@ -106,6 +107,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/admin/content/{kind}/{id}/edit", get(content_edit))
         .route("/admin/analytics", get(analytics::analytics_page))
         .route("/api/admin/analytics", get(analytics::analytics_json))
+        .route("/api/admin/traffic", get(traffic::report))
+        .route("/admin/traffic", post(traffic::edit))
         .route(
             "/admin/users",
             get(users::users_page).post(users::user_create),

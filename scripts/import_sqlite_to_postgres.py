@@ -13,7 +13,7 @@ TABLES = (
     "links", "media", "sessions", "api_tokens", "settings", "annotations",
     "content_proposals", "content_proposal_versions", "annotation_replies",
     "article_views", "recent_article_visits", "article_client_views",
-    "traffic_policy", "traffic_hours", "site_visits",
+    "traffic_policy", "traffic_hours", "site_visits", "geo_cache", "geo_usage",
 )
 
 SEQUENCED_TABLES = {
@@ -45,7 +45,7 @@ def write_import(source, script):
     version = source.execute(
         "SELECT max(version) FROM _sqlx_migrations WHERE success"
     ).fetchone()[0]
-    if version != 10:
+    if version != 14:
         raise ValueError("Upgrade the SQLite snapshot with this Inkwell release first")
 
     tables = ", ".join(map(identifier, TABLES))

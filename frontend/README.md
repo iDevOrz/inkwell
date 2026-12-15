@@ -57,5 +57,6 @@ npm run start -- --hostname 127.0.0.1 --port 38084
 - 时区使用站点设置。单日按小时展示，跨日按天展示，最多选择 90 天。PV 独立长期汇总。UV、独立 IP、来源和地域只统计尚存的明细，删除明细也移除相关近期文章记录，不冲减历史 PV。原始 IP 至多展示 7 天，后台每小时清理一次。明细默认保留 30 天，可改为 1 至 90 天。缩短时立即清理。
 - 默认使用站点随机盐将规范化 IP 与 UA 组合散列，估算 UV。缺少可信 IP 且无访客标识时不计 UV。独立 IP 按加盐地址摘要去重。摘要也属于可关联数据，会随明细一起删除。开启排除规则前应先确认可信代理配置。
 - 可按网站隐私政策选择在 Next.js 容器设置 `INKWELL_VISITOR_COOKIE=true`，允许发放 30 天的第一方 HttpOnly Cookie，优先按该标识统计访客。此选项独立于后台写入开关，默认关闭。来自同一设备或网络的记录不能直接等同于同一个人。
-- 需要地域时，将有权使用的 City MMDB 文件放到后端可读位置，设置 `INKWELL_GEOIP_DB` 为容器内绝对路径并重启后端。可使用已挂载目录下的 `/app/data/GeoLite2-City.mmdb`。文件由站点维护者提供并更新，加载到内存后复用。缺失时其他功能照常工作。仅为新访问解析地域，不向外部服务发送 IP。
+- 离线地域解析使用 City MMDB。可设置后端 INKWELL_GEOIP_DB 为容器内绝对路径，否则依次寻找 DATA_DIR 下的 GeoLite2-City.mmdb 和 dbip-city-lite.mmdb。Docker 默认数据目录为 /app/data。请从 [MaxMind](https://dev.maxmind.com/geoip/) 或 [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) 下载并解压，更新后重启后端。数据库不随镜像分发。[IP Geolocation by DB-IP](https://db-ip.com/)（CC BY 4.0）。
+- 默认不外发 IP。管理员可在统计设置中开启在线补充。离线未命中（包括未装库）时，先查本站加盐摘要缓存，仍未命中则排队。后台通过 HTTPS 向 IPWho.is 发送公网 IP，5 秒超时，每个站点每天最多 900 次（UTC），成功缓存 30 天。关闭在线补充并保存将清空缓存和待处理队列，已写入的地域随明细保留。
 - 来源仅保留域名或合规的 utm_source，不保存完整引荐地址和搜索参数。按来源域名归类的 AI 或搜索引擎流量只能反映实际传来的来源。日志包含 UA 和可能的原始 IP，CSV 最多导出当前筛选最新 5,000 条，请妥善保管。筛选条件会出现在后台 URL 中。

@@ -62,6 +62,8 @@ def main():
     })
     post = re.search(rb'action="/admin/posts/(\d+)"', editor)
     assert post, "Expected the draft editor after creation"
+    assert editor.index(b'name="slug"') < editor.index(b'id="vditor"')
+    assert "文章链接".encode() in editor and b'data-state="loading"' in editor
     request("/admin/posts/" + post[1].decode() + "/publish", {"_csrf": editor_csrf})
     article = request("/archives/" + slug)
     assert b'class="article-body reading-prose"' in article

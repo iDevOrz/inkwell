@@ -6,7 +6,7 @@
   <script src="/static/vendor/mermaid.min.js?v=1" defer></script>
   <script src="/static/mermaid-init.js?v=8" defer></script>
   <script src="/static/vditor/dist/index.min.js?v=1" defer></script>
-  <script src="/static/vditor-editor.js?v=5" defer></script>
+  <script src="/static/vditor-editor.js?v=6" defer></script>
 {% endblock %}
 {% block heading %}{% if is_new %}新建{{ kind_label }}{% else %}编辑{{ kind_label }}{% endif %}{% endblock %}
 {% block top_actions %}
@@ -48,6 +48,12 @@
       <span class="editor-title-hint">一个清晰、具体的标题，给读者一个开始。</span>
     </label>
 
+    <div class="form-row editor-meta-row">
+      <label class="field">{% if kind_path == "posts" %}文章链接 {{ ctx.site.post_path("") }}{% else if kind_path == "pages" %}页面链接 /pages/{% else %}缩略名{% endif %}
+        <input type="text" name="slug" value="{{ form.slug }}" placeholder="{% if is_new %}留空自动生成{% else %}留空保留原链接{% endif %}">
+      </label>
+    </div>
+
     <div class="editor-section-heading">
       <span class="editor-section-number">01</span>
       <div>
@@ -67,12 +73,6 @@
         <strong>整理与发布</strong>
         <span>让内容更容易被发现和继续打磨</span>
       </div>
-    </div>
-
-    <div class="form-row editor-meta-row">
-      <label class="field">缩略名
-        <input type="text" name="slug" value="{{ form.slug }}" placeholder="留空自动生成">
-      </label>
     </div>
 
     <label class="field">摘要

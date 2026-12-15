@@ -343,6 +343,11 @@ fn editor_json(model: &EditTemplate) -> serde_json::Value {
     }));
     json!({
         "heading": model.kind_label, "id": model.content_id, "item": item, "form": model.form,
+        "link_prefix": match model.kind_path.as_str() {
+            "posts" => model.ctx.site.post_path(""),
+            "pages" => "/pages/".to_string(),
+            _ => String::new(),
+        },
         "categories": [],
         "tags": model.all_tags.iter().map(|tag| json!({
             "id": tag.id, "name": tag.name, "input_value": format_tag_name(&tag.name),

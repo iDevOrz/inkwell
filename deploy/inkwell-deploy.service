@@ -1,0 +1,13 @@
+[Unit]
+Description=Stage verified Inkwell images for DockPanel
+After=docker.service network-online.target
+ConditionPathExists=/etc/inkwell-deploy/config
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/inkwell-deploy/config
+ExecStart=/usr/local/sbin/inkwell-deploy
+TimeoutStartSec=45min
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=160M

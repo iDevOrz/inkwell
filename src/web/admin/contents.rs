@@ -57,11 +57,35 @@ pub(super) async fn content_list(
     );
 
     if uri.path().starts_with("/api/admin/content/") {
+        let mut views = HashMap::new();
+        if kind == "post" && !items.is_empty() {
+            let end = chrono::Utc::now()
+                .with_timezone(&site.timezone())
+                .date_naive();
+            let start = end - chrono::Days::new(29);
+            let ids = items.iter().map(|i| i.content.id).collect::<Vec<_>>();
+            let mut query = crate::db::QueryBuilder::new(
+                "SELECT content_id, CAST(SUM(views-bot_views) AS BIGINT) FROM article_views WHERE day BETWEEN ",
+            );
+            query.push_bind(start.to_string());
+            query.push(" AND ");
+            query.push_bind(end.to_string());
+            query.push(" AND content_id IN (");
+            query.push_bind_list(&ids);
+            query.push(") GROUP BY content_id");
+            views.extend(
+                query
+                    .build_query_as::<(i64, i64)>()
+                    .fetch_all(&state.db)
+                    .await?,
+            );
+        }
         let items: Vec<_> = items
             .iter()
             .map(|item| {
                 json!({
                     "id": item.content.id,
+                    "reader_views_30d": views.get(&item.content.id).copied().unwrap_or_default(),
                     "title": item.content.title,
                     "slug": item.content.slug,
                     "status": item.content.status,
@@ -319,6 +343,11 @@ fn editor_json(model: &EditTemplate) -> serde_json::Value {
     }));
     json!({
         "heading": model.kind_label, "id": model.content_id, "item": item, "form": model.form,
+        "link_prefix": match model.kind_path.as_str() {
+            "posts" => model.ctx.site.post_path(""),
+            "pages" => "/pages/".to_string(),
+            _ => String::new(),
+        },
         "categories": [],
         "tags": model.all_tags.iter().map(|tag| json!({
             "id": tag.id, "name": tag.name, "input_value": format_tag_name(&tag.name),

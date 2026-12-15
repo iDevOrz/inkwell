@@ -118,6 +118,10 @@ async fn bot_filter_preserves_totals_and_only_admins_receive_recent_ips() {
         let value: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(value["data"]["total"], total);
         assert_eq!(value["data"]["articles"][0]["views"], total);
+        assert_eq!(
+            value["data"]["site_share"],
+            serde_json::json!([total, total])
+        );
         let visits = value["data"]["recent_visits"].as_array().unwrap();
         assert_eq!(visits.len(), total as usize);
         if filter == "readers" {
@@ -130,6 +134,7 @@ async fn bot_filter_preserves_totals_and_only_admins_receive_recent_ips() {
         let response = app.get(&url, Some(&editor)).await;
         let value: serde_json::Value = serde_json::from_str(&body_string(response).await).unwrap();
         assert_eq!(value["data"]["total"], total);
+        assert!(value["data"]["site_share"].is_null());
         assert!(value["data"]["recent_visits"].is_null());
     }
     sqlx::query("UPDATE recent_article_visits SET visited_at = 0")

@@ -155,6 +155,35 @@ async fn post_lifecycle_through_the_editor() {
 }
 
 #[tokio::test]
+async fn editor_keeps_the_permalink_editable_above_the_body() {
+    let app = TestApp::new().await;
+    let admin = app.session_for("admin").await;
+    let id = create_post_via_form(&app, &admin).await;
+    let path = format!("/admin/posts/{id}");
+    let (_, html) = app.page(&format!("{path}/edit"), Some(&admin)).await;
+    assert!(html.find(r#"name="slug""#).unwrap() < html.find(r#"id="vditor""#).unwrap());
+    let timestamp = hidden_value(&html, "expected_updated_at");
+    let response = submit_post(
+        &app,
+        &admin,
+        &path,
+        &[
+            ("slug", "new-permalink"),
+            ("expected_updated_at", &timestamp),
+        ],
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let (_, json) = app
+        .page(&format!("/api/admin/content/posts/{id}/edit"), Some(&admin))
+        .await;
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["data"]["link_prefix"], "/archives/");
+    assert_eq!(value["data"]["form"]["slug"], "new-permalink");
+    assert_eq!(value["data"]["form"]["body"], "表单正文");
+}
+
+#[tokio::test]
 async fn invalid_editor_input_re_renders_the_form_with_an_error() {
     let app = TestApp::new().await;
     let admin = app.session_for("admin").await;

@@ -13,9 +13,10 @@ const series = {
   ips: { label: "独立 IP", theme: { light: "#b85a10", dark: "#ffad69" } },
 };
 type Metric = keyof typeof series;
-const metrics = Object.keys(series) as Metric[];
-type Point = { label: string } & Record<Metric, number | null>;
-export function Trend({ data, values }: { data: Point[]; values: Record<Metric, number | null> }) {
+type Values = Partial<Record<Metric, number | null>>;
+type Point = { label: string } & Values;
+export function Trend({ data, values }: { data: Point[]; values: Values }) {
+  const metrics = Object.keys(values) as Metric[];
   const [visible, setVisible] = useState(metrics);
   const [bars, setBars] = useState(false);
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -30,7 +31,8 @@ export function Trend({ data, values }: { data: Point[]; values: Record<Metric, 
                 key={key}
                 type="button"
                 aria-pressed={on}
-                title="切换指标显示"
+                disabled={metrics.length === 1}
+                title={metrics.length > 1 ? "切换指标显示" : undefined}
                 onClick={() =>
                   setVisible((current) =>
                     current.includes(key)

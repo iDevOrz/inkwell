@@ -107,3 +107,31 @@ body { background: var(--background); color: var(--foreground); }
   --color-popover: var(--card);
   --color-popover-foreground: var(--foreground);
 }
+
+.markdown-workspace {
+    --editor-height: clamp(22rem, 65svh, 56rem);
+    min-width: 0;
+}
+.markdown-workspace :is(#vditor, .editor-loading, textarea#body-input) {
+    height: var(--editor-height);
+    min-width: 0;
+}
+.markdown-workspace .editor-loading,
+.markdown-workspace:not([data-state="ready"]) #vditor,
+.markdown-workspace[data-state="ready"] #body-input {
+    display: none;
+}
+@media (scripting: enabled) {
+    .markdown-workspace[data-state="loading"] { position: relative; }
+    .markdown-workspace[data-state="loading"] #body-input { display: none; }
+    .markdown-workspace[data-state="loading"] .editor-loading {
+        display: grid;
+        place-items: center;
+    }
+    .markdown-workspace[data-state="loading"] #vditor {
+        display: flex;
+        position: absolute;
+        inset: 0;
+        visibility: hidden;
+    }
+}

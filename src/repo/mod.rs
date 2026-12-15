@@ -2,6 +2,7 @@ pub mod analytics;
 pub mod annotation;
 pub mod comment;
 pub mod content;
+pub(crate) mod geo;
 pub mod media;
 pub mod proposal;
 pub mod revision;

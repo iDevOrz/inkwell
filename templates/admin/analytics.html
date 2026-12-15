@@ -1,6 +1,6 @@
 {% extends "admin/base.html" %}
-{% block title %}访问统计{% endblock %}
-{% block heading %}访问统计{% endblock %}
+{% block title %}内容分析{% endblock %}
+{% block heading %}内容分析{% endblock %}
 {% block content %}
 <div class="analytics">
   <section class="analytics-card">
@@ -15,11 +15,12 @@
       </div>
       <nav class="analytics-period" aria-label="统计周期">
         {% for period in [7, 30, 90] %}
-          <a href="/admin/analytics?days={{ period }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}{% if let Some(id) = article %}&amp;article={{ id }}{% endif %}" {% if days == *period %}aria-current="true"{% endif %}>近 {{ period }} 天</a>
+          <a href="/admin?tab=content&amp;days={{ period }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}{% if let Some(id) = article %}&amp;article={{ id }}{% endif %}" {% if days == *period %}aria-current="true"{% endif %}>近 {{ period }} 天</a>
         {% endfor %}
       </nav>
     </header>
-    <form action="/admin/analytics" method="get">
+    <form action="/admin" method="get">
+      <input type="hidden" name="tab" value="content">
       <input type="hidden" name="days" value="{{ days }}">
       {% if let Some(id) = article %}<input type="hidden" name="article" value="{{ id }}">{% endif %}
       <label>流量
@@ -40,7 +41,7 @@
       <button type="submit">应用筛选</button>
     </form>
     {% if article.is_some() %}
-      <p class="analytics-filter">{{ article_title }} <a href="/admin/analytics?days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}">清除文章筛选</a></p>
+      <p class="analytics-filter">{{ article_title }} <a href="/admin?tab=content&amp;days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}">清除文章筛选</a></p>
     {% endif %}
     {% if let Some(day) = first_day %}
       <p class="analytics-muted">最早记录 {{ day }}，今天仍在统计。</p>
@@ -88,7 +89,7 @@
       <ul>
         {% for row in articles %}
           <li>
-            <a href="/admin/analytics?days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}&amp;article={{ row.id }}" {% if article.as_ref() == Some(row.id) %}aria-current="true"{% endif %}>{{ row.title }}</a>
+            <a href="/admin?tab=content&amp;days={{ days }}&amp;traffic={{ traffic }}{% if let Some(id) = tag %}&amp;tag={{ id }}{% endif %}&amp;article={{ row.id }}" {% if article.as_ref() == Some(row.id) %}aria-current="true"{% endif %}>{{ row.title }}</a>
             <span>{{ row.views }}</span>
             <progress aria-hidden="true" value="{{ row.views }}" max="{{ article_peak }}"></progress>
           </li>

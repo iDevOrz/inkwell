@@ -8,14 +8,24 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (!pathname.startsWith("/admin")) {
     const match = /^\/(?:archives|posts)\/([^/]+)$/.exec(pathname);
     const prefetch = request.headers.get("purpose") === "prefetch" || request.headers.has("sec-purpose");
-    if (match && request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
-      const view = new URL("/api/public/articles/" + match[1] + "/view", origin);
+    const response = NextResponse.next();
+    if (request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
+      const view = new URL(match ? "/api/public/articles/" + match[1] + "/view" : "/api/public/site-view", origin);
+      if (!match) {
+        try { view.searchParams.set("path", decodeURIComponent(pathname)); }
+        catch { return response; }
+      }
       const utmSource = request.nextUrl.searchParams.get("utm_source");
       if (utmSource && /^[A-Za-z0-9._-]{1,80}$/.test(utmSource)) view.searchParams.set("utm_source", utmSource);
       const headers = new Headers();
       for (const field of ["cookie", "referer", "user-agent"]) {
         const value = request.headers.get(field);
         if (value) headers.set(field, value);
+      }
+      if (process.env.INKWELL_VISITOR_COOKIE === "true" && !request.cookies.has("iw_visitor") && request.headers.get("dnt") !== "1") {
+        const id = crypto.randomUUID();
+        response.cookies.set("iw_visitor", id, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: 30 * 86400 });
+        headers.set("cookie", [headers.get("cookie"), "iw_visitor=" + id].filter(Boolean).join("; "));
       }
       // Each enabled header must be overwritten at the trusted ingress.
       const enabled = (value: string | undefined) => /^(?:true|1|yes|on)$/i.test((value ?? "").trim());
@@ -32,7 +42,7 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
         console.warn("Could not record article view", error);
       }));
     }
-    return NextResponse.next();
+    return response;
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
     const target = new URL(origin);
@@ -61,4 +71,4 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
   return response;
 }
 
-export const config = { matcher: ["/admin/:path*", "/archives/:slug", "/posts/:slug"] };
+export const config = { matcher: ["/admin/:path*", "/archives/:slug", "/posts/:slug", "/", "/search", "/tags/:slug", "/pages/:slug", "/archive/:year/:month", "/timeline/all"] };

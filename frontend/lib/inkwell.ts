@@ -58,6 +58,7 @@ type Report = {
   tag: number | null;
   tags: Pick<Term, "id" | "name">[];
   total: number;
+  site_share?: [number, number] | null;
   complete_change: number | null;
   first_day: string | null;
   active_articles: number;
@@ -89,7 +90,7 @@ export async function analytics(query: URLSearchParams): Promise<{
   const url = new URL("/api/admin/analytics", apiOrigin);
   url.search = query.toString();
   const response = await fetch(url, { headers: { cookie }, cache: "no-store" });
-  if (response.status === 401) redirect("/admin/login?next=" + encodeURIComponent("/admin/analytics" + url.search));
+  if (response.status === 401) redirect("/admin/login?next=" + encodeURIComponent("/admin?tab=content&" + query));
   if (response.status === 403) redirect("/admin");
   if (!response.ok) throw new Error(`Analytics API failed (${response.status})`);
   return { ...await response.json(), sidebarOpen: jar.get("sidebar_state")?.value !== "false" };
@@ -159,7 +160,7 @@ export type AdminContext = {
   sidebarOpen: boolean;
 };
 
-export async function adminData<T>(apiPath: string, returnPath: string): Promise<T & AdminContext> {
+export async function adminData<T>(apiPath: string, returnPath: string, forbiddenPath = "/"): Promise<T & AdminContext> {
   const jar = await cookies();
   const response = await fetch(new URL("/api/admin/" + apiPath, apiOrigin), {
     headers: { cookie: sessionCookies(jar) }, cache: "no-store", redirect: "manual",
@@ -167,7 +168,7 @@ export async function adminData<T>(apiPath: string, returnPath: string): Promise
   if (response.status === 401 || response.status === 303) {
     redirect("/admin/login?next=" + encodeURIComponent(returnPath));
   }
-  if (response.status === 403) redirect("/");
+  if (response.status === 403) redirect(forbiddenPath);
   if (response.status === 404) notFound();
   if (!response.ok) throw new Error(`Admin API failed (${response.status})`);
   return { ...await response.json(), sidebarOpen: jar.get("sidebar_state")?.value !== "false" };

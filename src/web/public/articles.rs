@@ -127,7 +127,7 @@ pub async fn post(
         record_article_view(
             &state,
             &site,
-            content_row.id,
+            &content_row,
             &headers,
             raw_query.as_deref(),
             Some(&ip),
@@ -285,7 +285,7 @@ pub async fn article_view(
         record_article_view(
             &state,
             &site,
-            row.id,
+            &row,
             &headers,
             raw_query.as_deref(),
             ip.as_deref(),
@@ -298,20 +298,117 @@ pub async fn article_view(
 async fn record_article_view(
     state: &AppState,
     site: &crate::settings::SiteSettings,
-    id: i64,
+    row: &Content,
     headers: &HeaderMap,
     query: Option<&str>,
     ip: Option<&str>,
 ) {
-    let day = chrono::Utc::now()
-        .with_timezone(&site.timezone())
-        .date_naive();
+    track(
+        state,
+        site,
+        headers,
+        query,
+        ip,
+        &site.content_path(row),
+        Some(row),
+    )
+    .await;
+}
+
+async fn track(
+    state: &AppState,
+    site: &crate::settings::SiteSettings,
+    headers: &HeaderMap,
+    query: Option<&str>,
+    ip: Option<&str>,
+    path: &str,
+    content: Option<&Content>,
+) {
     let source = visit_source(headers, &site.site_url, query);
     let agent = user_agent(headers).unwrap_or_default();
-    let client = crate::repo::analytics::Client::from_user_agent(&agent);
-    if let Err(error) =
-        crate::repo::analytics::record(&state.db, day, id, &source, ip, client).await
-    {
-        tracing::warn!(%error, "article view aggregation failed");
+    let event = crate::repo::traffic::Event {
+        path,
+        content: content.map(|r| r.id),
+        article: content.is_some_and(|r| r.kind == "post"),
+        source: &source,
+        agent: &agent,
+        ip,
+        cookie: crate::auth::cookie_value(headers, "iw_visitor"),
+        timezone: site.timezone(),
+    };
+    if let Err(error) = crate::repo::traffic::collect(&state.db, event).await {
+        tracing::warn!(%error,"traffic aggregation failed");
     }
+}
+
+#[derive(Deserialize)]
+pub struct SiteView {
+    path: String,
+}
+
+pub async fn site_view(
+    State(state): State<AppState>,
+    OptionalUser(session): OptionalUser,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+    Query(view): Query<SiteView>,
+) -> AppResult<StatusCode> {
+    if session
+        .as_ref()
+        .is_some_and(AuthSession::can_manage_content)
+    {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let path = &view.path;
+    if path.len() > 512
+        || path.contains(['?', '#', '\\', '%'])
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|s| matches!(s, "." | ".."))
+    {
+        return Err(AppError::bad_request("无效路径"));
+    }
+    let parts = path.split('/').collect::<Vec<_>>();
+    let page = match parts.as_slice() {
+        ["", ""] | ["", "search"] | ["", "timeline", "all"] => None,
+        ["", "tags", tag] if !tag.is_empty() => {
+            if term::get_public_by_slug(&state.db, tag).await?.is_none() {
+                return Ok(StatusCode::NO_CONTENT);
+            }
+            None
+        }
+        ["", "archive", year, month]
+            if year.len() == 4
+                && year.parse::<u16>().is_ok()
+                && month.parse::<u8>().is_ok_and(|m| (1..=12).contains(&m)) =>
+        {
+            None
+        }
+        ["", "pages", slug] => {
+            let Some(row) = content::get_by_slug(&state.db, slug)
+                .await?
+                .filter(|r| r.kind == "page" && r.is_public())
+            else {
+                return Ok(StatusCode::NO_CONTENT);
+            };
+            Some(row)
+        }
+        _ => return Err(AppError::bad_request("无效路径")),
+    };
+    let site = crate::settings::load(&state.db, &state.config.site_url).await?;
+    let ip = state
+        .config
+        .trust_proxy_headers
+        .then(|| crate::util::forwarded_client_ip(&headers))
+        .flatten();
+    track(
+        &state,
+        &site,
+        &headers,
+        query.as_deref(),
+        ip.as_deref(),
+        path,
+        page.as_ref(),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }

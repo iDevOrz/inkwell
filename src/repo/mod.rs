@@ -8,4 +8,5 @@ pub mod revision;
 pub mod stats;
 pub mod term;
 pub mod token;
+pub mod traffic;
 pub mod user;

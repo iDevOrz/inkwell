@@ -67,7 +67,7 @@ pub(super) async fn analytics_page(
     AdminSession(session): AdminSession,
     Query(query): Query<AnalyticsQuery>,
 ) -> AppResult<Response> {
-    let ctx = admin_ctx(&state, &session, "analytics", None, None).await?;
+    let ctx = admin_ctx(&state, &session, "dashboard", None, None).await?;
     let data = load_analytics(&state, &ctx, query, false).await?;
     let AnalyticsData {
         days,
@@ -134,6 +134,7 @@ pub(super) async fn analytics_page(
 
 #[derive(serde::Serialize)]
 struct AnalyticsData {
+    site_share: Option<(i64, i64)>,
     traffic: Traffic,
     timezone_offset: i32,
     recent_visits: Option<Vec<Visit>>,
@@ -254,7 +255,21 @@ async fn load_analytics(
     } else {
         None
     };
+    // Both counts must cover the same retained visits, even after a retention change.
+    let site_share = if show_visits {
+        Some(sqlx::query_as::<_,(i64,i64)>(
+            "SELECT COUNT(CASE WHEN c.kind='post' AND ($3 IS NULL OR c.id=$3)
+                 AND ($4 IS NULL OR EXISTS (SELECT 1 FROM content_terms t WHERE t.content_id=c.id AND t.term_id=$4))
+                 THEN 1 END), COUNT(*)
+             FROM site_visits v LEFT JOIN contents c ON c.id=v.content_id
+             WHERE v.day BETWEEN $1 AND $2 AND ($5='all' OR v.bot=CASE WHEN $5='bots' THEN 1 ELSE 0 END)"
+        ).bind(start.to_string()).bind(end.to_string()).bind(query.article).bind(tag)
+        .bind(query.traffic.filter()).fetch_one(&state.db).await?)
+    } else {
+        None
+    };
     Ok(AnalyticsData {
+        site_share,
         traffic: query.traffic,
         timezone_offset: ctx.site.timezone_offset,
         recent_visits,

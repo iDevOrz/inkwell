@@ -65,21 +65,31 @@ static GEO: LazyLock<Option<maxminddb::Reader<Vec<u8>>>> = LazyLock::new(|| {
 pub fn geo_available() -> bool {
     GEO.is_some()
 }
+fn pick_geo_name(names: maxminddb::geoip2::Names<'_>) -> Option<&str> {
+    names
+        .simplified_chinese
+        .or(names.english)
+        .filter(|s| !s.is_empty())
+}
+
 pub(super) fn location(ip: IpAddr) -> String {
     let Some(city) = GEO
         .as_ref()
-        .and_then(|db| db.lookup::<maxminddb::geoip2::City>(ip).ok().flatten())
+        .and_then(|db| db.lookup(ip).ok())
+        .and_then(|res| res.decode::<maxminddb::geoip2::City>().ok().flatten())
     else {
         return String::new();
     };
     [
-        city.country.and_then(|c| c.names),
-        city.subdivisions.and_then(|l| l.into_iter().next()?.names),
-        city.city.and_then(|c| c.names),
+        pick_geo_name(city.country.names),
+        city.subdivisions
+            .into_iter()
+            .next()
+            .and_then(|s| pick_geo_name(s.names)),
+        pick_geo_name(city.city.names),
     ]
     .into_iter()
     .flatten()
-    .filter_map(|names| names.get("zh-CN").or_else(|| names.get("en")).copied())
     .collect::<Vec<_>>()
     .join(" / ")
 }

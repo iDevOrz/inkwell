@@ -196,6 +196,7 @@ pub(super) struct Edit {
     action: String,
     enabled: Option<String>,
     geo: Option<String>,
+    geo_online: Option<String>,
     keep_days: Option<i64>,
     exclusions: Option<String>,
     ids: Option<String>,
@@ -219,14 +220,18 @@ pub(super) async fn edit(
             networks(&exclusions)?;
             policy(db).await?;
             sqlx::query(
-                "UPDATE traffic_policy SET enabled=$1,geo=$2,keep_days=$3,exclusions=$4 WHERE id=1",
+                "UPDATE traffic_policy SET enabled=$1,geo=$2,keep_days=$3,exclusions=$4,geo_online=$5 WHERE id=1",
             )
             .bind(i64::from(form.enabled.is_some()))
             .bind(i64::from(form.geo.is_some()))
             .bind(days)
             .bind(exclusions)
+            .bind(i64::from(form.geo.is_some() && form.geo_online.is_some()))
             .execute(db)
             .await?;
+            if form.geo_online.is_none() || form.geo.is_none() || form.enabled.is_none() {
+                sqlx::query("DELETE FROM geo_cache").execute(db).await?;
+            }
             purge(db).await?;
         }
         "delete" => {

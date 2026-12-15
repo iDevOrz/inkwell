@@ -1,6 +1,10 @@
 name: Package offline images
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
   push:
     branches: [codex/offline-image-deploy, release/git-deploy]
@@ -10,15 +14,27 @@ permissions:
 
 jobs:
   package:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (vars.INKWELL_AUTODEPLOY == 'true' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_sha == github.sha &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend: ${{ steps.publish.outputs.backend }}
+      frontend: ${{ steps.publish.outputs.frontend }}
     name: Package ${{ matrix.arch }} images
     strategy:
       matrix:
+        arch: ${{ fromJSON(github.event_name == 'workflow_run' && '["amd64"]' || '["amd64","arm64"]') }}
         include:
           - arch: amd64
             runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04-arm' }}
     env:
       INKWELL_IMAGE_TAG: ${{ github.sha }}
       IMAGE_BUNDLE: inkwell-${{ github.sha }}-linux-${{ matrix.arch }}.tar.gz
@@ -53,9 +69,56 @@ jobs:
           offline up -d --no-build --pull never --wait
           python3 scripts/smoke_next_deployment.py
 
+      - name: Push verified amd64 images to the configured registry
+        id: publish
+        if: github.event_name == 'workflow_run' && matrix.arch == 'amd64'
+        env:
+          REGISTRY: ${{ vars.ACR_REGISTRY || 'ghcr.io' }}
+          NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          USERNAME: ${{ secrets.ACR_USERNAME }}
+          PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          PACKAGE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$REGISTRY" == ghcr.io ]]; then
+            NAMESPACE=${GITHUB_REPOSITORY_OWNER,,}
+            USERNAME=$GITHUB_ACTOR
+            PASSWORD=$PACKAGE_TOKEN
+          fi
+          [[ "$REGISTRY" =~ ^[a-z0-9.-]+$ && "$NAMESPACE" =~ ^[a-z0-9_-]+$ ]]
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout "$REGISTRY" >/dev/null' EXIT
+          printf '%s' "$PASSWORD" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          for service in backend frontend; do
+            image="inkwell-$service:$GITHUB_SHA"
+            remote="$REGISTRY/$NAMESPACE/$image"
+            docker tag "$image" "$remote"
+            docker push "$remote"
+            echo "$service=$(docker image inspect --format '{{.Id}}' "$image")" >> "$GITHUB_OUTPUT"
+          done
+
       - name: Upload verified image bundle
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           path: ${{ env.IMAGE_BUNDLE }}
           archive: false
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_run'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: inkwell-production-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Update offline pins after both images pass tests
+        env:
+          BACKEND: ${{ needs.package.outputs.backend }}
+          FRONTEND: ${{ needs.package.outputs.frontend }}
+        run: bash scripts/publish_release.sh

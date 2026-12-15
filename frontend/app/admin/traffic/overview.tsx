@@ -10,7 +10,7 @@ export type Report = {
   rows: Visit[];
   page: number;
   more: boolean;
-  policy: { enabled: number; geo: number; keep_days: number; exclusions: string };
+  policy: { enabled: number; geo: number; geo_online: number; keep_days: number; exclusions: string };
   geo_available: boolean;
   totals: number[];
   unique: number[];
@@ -126,7 +126,7 @@ export function TrafficOverview({ d, traffic }: { d: Report; traffic: string }) 
               <CardContent className={ring ? "flex flex-wrap items-center gap-6" : "space-y-2"}>
                 {!ranks.length && (
                   <p className="text-sm text-muted-foreground">
-                    {key === "region" && !d.geo_available ? "未配置离线地域库，请查看统计设置。" : "暂无数据"}
+                    {key === "region" && !d.geo_available && !d.policy.geo_online ? "未配置离线地域库，请查看统计设置。" : "暂无数据"}
                   </p>
                 )}
                 {ring && (

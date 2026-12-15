@@ -165,12 +165,19 @@ export default async function TrafficPage({
                   采集公开页面与文章访问
                 </label>
                 <label className="block">
-                  <input type="checkbox" name="geo" defaultChecked={!!d.policy.geo} /> 启用离线地域解析
+                  <input type="checkbox" name="geo" defaultChecked={!!d.policy.geo} /> 启用地域解析（优先使用本地 MMDB）
                 </label>
                 <p className="text-muted-foreground">
                   {d.geo_available
                     ? "地域库已加载"
-                    : "尚未加载地域库。将 INKWELL_GEOIP_DB 指向本地 City MMDB 文件并重启后端。"}
+                    : "未加载本地库。将 GeoLite2-City.mmdb 或 dbip-city-lite.mmdb 放入数据目录并重启后端。"}
+                </p>
+                <label className="block">
+                  <input type="checkbox" name="geo_online" defaultChecked={!!d.policy.geo_online} /> 允许使用 IPWho.is 补充地域
+                </label>
+                <p className="text-muted-foreground">
+                  需启用地域解析。本地库和缓存均未命中时，后台会将访客公网 IP 发送至 IPWho.is。没有本地库时也会发送。
+                  每天最多请求 900 次，结果按加盐 IP 摘要缓存 30 天。关闭在线补充并保存可清空缓存。
                 </p>
                 <label className="block">
                   访问明细保留天数{" "}
@@ -206,6 +213,9 @@ export default async function TrafficPage({
             </CardContent>
           </Card>
         )}
+        <p className="text-xs text-muted-foreground">
+          地域数据来源依配置而定 · <a className="underline" href="https://db-ip.com/" rel="noreferrer">IP Geolocation by DB-IP</a> · MaxMind · IPWho.is
+        </p>
       </div>
     </AdminShell>
   );

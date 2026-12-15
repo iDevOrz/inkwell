@@ -42,6 +42,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 pub fn spawn_maintenance(state: AppState) {
+    tokio::spawn(crate::repo::geo::worker(state.db.clone()));
     tokio::spawn(async move {
         loop {
             if let Err(error) = purge_expired_sessions(&state.db).await {

@@ -13,6 +13,7 @@ use std::{net::IpAddr, sync::LazyLock};
 pub struct Policy {
     pub enabled: i64,
     pub geo: i64,
+    pub geo_online: i64,
     pub keep_days: i64,
     pub exclusions: String,
     #[serde(skip)]
@@ -46,7 +47,17 @@ pub fn networks(text: &str) -> AppResult<Vec<IpNet>> {
 }
 
 static GEO: LazyLock<Option<maxminddb::Reader<Vec<u8>>>> = LazyLock::new(|| {
-    let path = std::env::var_os("INKWELL_GEOIP_DB").filter(|v| !v.is_empty())?;
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("DATA_DIR").unwrap_or_else(|| "data".into()));
+    let path = std::env::var_os("INKWELL_GEOIP_DB")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            ["GeoLite2-City.mmdb", "dbip-city-lite.mmdb"]
+                .into_iter()
+                .map(|name| dir.join(name))
+                .find(|path| path.is_file())
+        })?;
     maxminddb::Reader::open_readfile(path)
         .map_err(|error| tracing::warn!(%error,"GeoIP unavailable"))
         .ok()
@@ -54,21 +65,31 @@ static GEO: LazyLock<Option<maxminddb::Reader<Vec<u8>>>> = LazyLock::new(|| {
 pub fn geo_available() -> bool {
     GEO.is_some()
 }
-fn location(ip: IpAddr) -> String {
+fn pick_geo_name(names: maxminddb::geoip2::Names<'_>) -> Option<&str> {
+    names
+        .simplified_chinese
+        .or(names.english)
+        .filter(|s| !s.is_empty())
+}
+
+pub(super) fn location(ip: IpAddr) -> String {
     let Some(city) = GEO
         .as_ref()
-        .and_then(|db| db.lookup::<maxminddb::geoip2::City>(ip).ok().flatten())
+        .and_then(|db| db.lookup(ip).ok())
+        .and_then(|res| res.decode::<maxminddb::geoip2::City>().ok().flatten())
     else {
         return String::new();
     };
     [
-        city.country.and_then(|c| c.names),
-        city.subdivisions.and_then(|l| l.into_iter().next()?.names),
-        city.city.and_then(|c| c.names),
+        pick_geo_name(city.country.names),
+        city.subdivisions
+            .into_iter()
+            .next()
+            .and_then(|s| pick_geo_name(s.names)),
+        pick_geo_name(city.city.names),
     ]
     .into_iter()
     .flatten()
-    .filter_map(|names| names.get("zh-CN").or_else(|| names.get("en")).copied())
     .collect::<Vec<_>>()
     .join(" / ")
 }
@@ -153,7 +174,8 @@ pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
         .filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
         .map(|v| hash(format!("cookie:{v}")))
         .or_else(|| ip.map(|i| hash(format!("fallback:{i}:{}", e.agent))));
-    let region = ip.filter(|_| p.geo != 0).map(location).unwrap_or_default();
+    let ip_key = ip.map(|i| hash(format!("ip:{i}")));
+    let mut region = ip.filter(|_| p.geo != 0).map(location).unwrap_or_default();
     let now = chrono::Utc::now().with_timezone(&e.timezone);
     let day = now.date_naive();
     let hour = i64::from(now.hour());
@@ -177,10 +199,18 @@ pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
     .bind(bot)
     .execute(&mut *tx)
     .await?;
+    if p.geo != 0
+        && p.geo_online != 0
+        && region.is_empty()
+        && let (Some(addr), Some(key)) = (ip, ip_key.as_deref())
+        && super::geo::public(addr)
+    {
+        region = super::geo::cached_or_queue(&mut tx, key, now.timestamp()).await?;
+    }
     sqlx::query("INSERT INTO site_visits(visited_at,day,hour,path,content_id,article_visit,visitor,ip_key,ip,source,channel,region,bot,browser,platform,device,agent)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
         .bind(now.timestamp()).bind(day.to_string()).bind(hour).bind(e.path).bind(e.content).bind(article_visit)
-        .bind(visitor).bind(ip.map(|i|hash(format!("ip:{i}")))).bind(ip.map(|i|i.to_string())).bind(e.source)
+        .bind(visitor).bind(ip_key).bind(ip.map(|i|i.to_string())).bind(e.source)
         .bind(channel(e.source)).bind(region).bind(bot).bind(client.browser).bind(client.platform).bind(client.device).bind(e.agent)
         .execute(&mut *tx).await?;
     tx.commit().await?;
@@ -191,6 +221,12 @@ pub async fn purge(db: &AnyPool) -> AppResult<()> {
     let days = policy(db).await?.keep_days;
     let mut tx = crate::db::begin_write(db).await?;
     let cutoff = now_ts() - days * 86400;
+    sqlx::query("DELETE FROM geo_cache WHERE (region<>'' AND expires <= $1) OR (region='' AND NOT EXISTS (SELECT 1 FROM site_visits WHERE site_visits.ip_key=geo_cache.ip_key AND region='' AND ip IS NOT NULL AND visited_at >= $2))")
+        .bind(now_ts()).bind(cutoff.max(now_ts()-7*86400)).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM geo_usage WHERE day < $1")
+        .bind(now_ts() / 86400 - 1)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM recent_article_visits WHERE visited_at < $1")
         .bind(cutoff.max(now_ts() - 7 * 86400))
         .execute(&mut *tx)

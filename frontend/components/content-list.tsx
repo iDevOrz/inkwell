@@ -12,7 +12,7 @@ type ContentList = {
   notice: string | null;
   error: string | null;
   counts: { value: string; label: string; count: number; active: boolean }[];
-  items: { id: number; title: string; slug: string; status: string; status_label: string; review_label: string; private: boolean; url: string; date: string; promoted_id: number | null }[];
+  items: { reader_views_30d?: number; id: number; title: string; slug: string; status: string; status_label: string; review_label: string; private: boolean; url: string; date: string; promoted_id: number | null }[];
   pagination: { prev_url: string | null; next_url: string | null };
 };
 
@@ -49,7 +49,7 @@ export async function ContentListPage({ kind, searchParams }: {
           <CardContent className="overflow-auto">
             {data.items.length === 0 ? <p className="text-sm text-muted-foreground">这里还没有内容。</p> :
               <table className="w-full text-left text-sm">
-                <thead className="text-muted-foreground"><tr><th className="pr-5">标题</th><th className="pr-5 whitespace-nowrap">状态</th><th className="pr-5 whitespace-nowrap">Review</th><th className="pr-5 whitespace-nowrap">更新时间</th><th>操作</th></tr></thead>
+                <thead className="text-muted-foreground"><tr><th className="pr-5">标题</th><th className="pr-5 whitespace-nowrap">状态</th><th className="pr-5 whitespace-nowrap">Review</th>{kind === "posts" && <th className="pr-5 whitespace-nowrap" title="排除疑似机器人">近 30 天浏览</th>}<th className="pr-5 whitespace-nowrap">更新时间</th><th>操作</th></tr></thead>
                 <tbody className="divide-y divide-border">
                   {data.items.map((item) => {
                     const base = path + "/" + item.id;
@@ -57,6 +57,10 @@ export async function ContentListPage({ kind, searchParams }: {
                     return <tr key={item.id}>
                       <td className="py-3 pr-5"><a href={item.url} className="font-medium hover:underline">{item.title}</a><p className="text-xs text-muted-foreground">{item.slug}{item.private && " · 私密"}</p></td>
                       <td className="pr-5 whitespace-nowrap">{item.status_label}</td><td className="pr-5 whitespace-nowrap">{item.review_label || "—"}</td>
+                      {kind === "posts" && <td className="pr-5 whitespace-nowrap tabular-nums">
+                        <a className="underline underline-offset-4" href={`/admin?tab=content&article=${item.id}&days=30&traffic=readers`}
+                          aria-label={`查看《${item.title}》的内容分析`}>{item.reader_views_30d?.toLocaleString("zh-CN") ?? "统计"}</a>
+                      </td>}
                       <td className="pr-5 whitespace-nowrap text-muted-foreground">{item.date}</td>
                       <td><div className="flex flex-wrap gap-1">
                         <Button variant="ghost" size="sm" asChild><a href={item.url}>编辑</a></Button>

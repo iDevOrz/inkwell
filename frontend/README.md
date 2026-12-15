@@ -30,7 +30,7 @@ npm run start -- --hostname 127.0.0.1 --port 38084
 ## 从哪开始读代码
 
 1. [文章路由](app/archives/[slug]/page.tsx)调用[文章服务端组件](components/article-page.tsx)。查看页面源代码，可以看到 Rust 返回的正文如何进入初始 HTML，以及 canonical 如何生成。
-2. [后台访问统计](app/admin/analytics/page.tsx)在服务端读取聚合数据。[图表](components/traffic-chart.tsx)和[侧栏](components/admin-shell.tsx)在浏览器里处理交互。
+2. [后台访问统计](app/admin/content-analysis.tsx)在服务端读取聚合数据。[图表](app/admin/traffic/interactive.tsx)和[侧栏](components/admin-shell.tsx)在浏览器里处理交互。
 3. [Rust API 客户端](lib/inkwell.ts)从服务端转发会话 Cookie。页面上的表单仍交给 Rust 作 CSRF、权限和数据校验。
 4. [代理](proxy.ts)负责登录 Cookie、表单转发和公开文章访问计数。[路由配置](next.config.mjs)把 API、评论提交、订阅和附件交给 Rust。部分校验失败的提交仍会返回原先的 Rust 错误页。
 
@@ -51,7 +51,7 @@ npm run start -- --hostname 127.0.0.1 --port 38084
 
 ### 全站流量
 
-管理员在仪表盘 `/admin` 查看全站概览、访问记录和统计设置。原有 `/admin/analytics` 的文章报表继续使用原有口径。部署时先更新后端并运行迁移，再更新前端。全站 PV 从启用后开始记录，历史文章浏览不会重复导入。
+管理员在仪表盘 `/admin` 查看数据概览、内容分析、访问记录和统计设置。旧链接 `/admin/analytics` 转到 `/admin?tab=content`。编辑仅可查看内容分析。文章历史报表保持原口径，全站占比仅按同一时间范围内留存的访问明细计算。部署时先更新后端并运行迁移，再更新前端。全站 PV 从启用后开始记录，历史文章浏览不会重复导入。
 
 - Next.js 入口记录首页、完整时间线、搜索、年月归档、公开标签、独立页面和文章的文档请求。忽略预加载、RSC、后台和已登录的内容管理人员。访问次数按请求计，无法证明读者读完文章。直接使用 Rust 回退界面时仅文章进入此报表。此功能不采集任意 404 或静态资源。
 - 时区使用站点设置。单日按小时展示，跨日按天展示，最多选择 90 天。PV 独立长期汇总。UV、独立 IP、来源和地域只统计尚存的明细，删除明细也移除相关近期文章记录，不冲减历史 PV。原始 IP 至多展示 7 天，后台每小时清理一次。明细默认保留 30 天，可改为 1 至 90 天。缩短时立即清理。

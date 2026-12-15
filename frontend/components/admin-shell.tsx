@@ -1,12 +1,11 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Activity, BarChart3, BookOpen, ClipboardList, FileText, Home, Image, MessageSquare, Notebook, Settings, Users, Archive, Tag, KeyRound, LogOut } from "lucide-react";
+import { Activity, BookOpen, ClipboardList, FileText, Home, Image, MessageSquare, Notebook, Settings, Users, Archive, Tag, KeyRound, LogOut } from "lucide-react";
 import { ThemeToggle } from "@/components/theme";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 
 const items = [
-  ["/admin/analytics", "文章统计", BarChart3],
   ["/admin/posts", "文章", BookOpen],
   ["/admin/pages", "页面", FileText],
   ["/admin/notes", "笔记", Notebook],
@@ -27,7 +26,7 @@ export function AdminShell({ site, user, sidebarOpen, csrf, title, actions, chil
 }) {
   const path = usePathname();
   const activePath = path.endsWith("/annotate") ? "/admin/review" : path;
-  const links = user.role === "admin" ? [["/admin", "仪表盘", Activity] as const, ...items, ["/admin/users", "用户", Users] as const, ["/admin/settings", "设置", Settings] as const, ["/admin/backup", "备份与恢复", Archive] as const, ["/admin/tokens", "MCP Token", KeyRound] as const] : items;
+  const links = user.role === "admin" ? [["/admin", "仪表盘", Activity] as const, ...items, ["/admin/users", "用户", Users] as const, ["/admin/settings", "设置", Settings] as const, ["/admin/backup", "备份与恢复", Archive] as const, ["/admin/tokens", "MCP Token", KeyRound] as const] : [["/admin?tab=content", "仪表盘", Activity] as const, ...items];
   return (
     <SidebarProvider defaultOpen={sidebarOpen}>
       <Sidebar collapsible="icon">
@@ -44,8 +43,8 @@ export function AdminShell({ site, user, sidebarOpen, csrf, title, actions, chil
           <SidebarMenu className="px-2">
             {links.map(([href, label, Icon]) => (
               <SidebarMenuItem key={href}>
-                <SidebarMenuButton tooltip={label} isActive={activePath === href} asChild>
-                  <a href={href} aria-current={activePath === href ? "page" : undefined}><Icon /><span>{label}</span></a>
+                <SidebarMenuButton tooltip={label} isActive={activePath === href.split("?")[0]} asChild>
+                  <a href={href} aria-current={activePath === href.split("?")[0] ? "page" : undefined}><Icon /><span>{label}</span></a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}

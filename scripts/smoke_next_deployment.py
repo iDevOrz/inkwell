@@ -92,7 +92,14 @@ def main():
     assert {row["source"] for row in analytics["sources"]} == {":utm:newsletter", "analytics.example"}
     assert any(row["dimension"] == "browser" and row["label"] == "Chrome" and row["views"] == 2
                for row in analytics["clients"])
-    assert "浏览器与设备".encode() in request("/admin/analytics")
+    assert analytics["site_share"][0] == 2 and analytics["site_share"][1] >= 2
+    posts = json.loads(request("/api/admin/content/posts"))["items"]
+    assert next(item for item in posts if item["id"] == int(post[1]))["reader_views_30d"] == 2
+    assert b"/admin?tab=content&amp;article=" + post[1] in request("/admin/posts")
+    content = request("/admin/analytics?days=7&article=" + post[1].decode())
+    assert "浏览器与设备".encode() in content and "内容分析".encode() in content
+    assert b'name="days" value="7"' in content and b'name="article" value="' + post[1] in content
+    assert "占全站浏览量".encode() in request("/admin?tab=content")
     enabled = ("1", "true", "yes", "on")
     trusted_front = os.environ.get("INKWELL_TRUST_PROXY_HEADERS", "").strip().lower() in enabled
     trusted_back = os.environ.get("TRUST_PROXY_HEADERS", "").strip().lower() in enabled
@@ -101,6 +108,7 @@ def main():
     assert actual_ips == (expected_ips if trusted_front and trusted_back else dict.fromkeys(expected_ips))
 
     dashboard = request("/admin")
+    assert "内容分析".encode() in dashboard and b'href="/admin/analytics"' not in dashboard
     assert "每日趋势".encode() in dashboard.replace(b"<!-- -->", b"")
     assert "来源渠道".encode() in dashboard and "待审核评论".encode() not in dashboard
     traffic = json.loads(request("/api/admin/traffic?traffic=all"))

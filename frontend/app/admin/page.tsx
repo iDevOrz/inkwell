@@ -1,3 +1,5 @@
+import ContentAnalysis from "./content-analysis";
+import { DashboardTabs } from "./dashboard-tabs";
 import { AdminShell } from "@/components/admin-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -5,21 +7,17 @@ import { adminData } from "@/lib/inkwell";
 import { Visits } from "./traffic/interactive";
 import { TrafficOverview, shift, type Report } from "./traffic/overview";
 
-export const metadata = { title: "全站流量 · Inkwell", robots: { index: false, follow: false } };
+export const metadata = { title: "仪表盘 · Inkwell", robots: { index: false, follow: false } };
 
 const path = "/admin";
 const input = "rounded-md border bg-background px-3 h-9 text-sm min-w-0";
-const tabs = [
-  ["overview", "数据概览"],
-  ["logs", "访问记录"],
-  ["settings", "统计设置"],
-];
 export default async function TrafficPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[]>>;
 }) {
   const params = await searchParams;
+  if (params.tab === "content") return <ContentAnalysis params={params} />;
   const query = new URLSearchParams();
   for (const field of ["q", "visitor", "region", "channel", "traffic", "start", "end", "page"]) {
     const v = params[field];
@@ -32,7 +30,7 @@ export default async function TrafficPage({
   const d = await adminData<Report>(
     "traffic?" + apiQuery,
     path + "?" + new URLSearchParams({ ...Object.fromEntries(query), tab }),
-    "/admin/posts",
+    "/admin?tab=content",
   );
   const traffic = query.get("traffic") || "readers";
   const range = new URLSearchParams({ start: d.start, end: d.end, traffic }).toString();
@@ -49,21 +47,7 @@ export default async function TrafficPage({
   return (
     <AdminShell title="全站流量" site={d.site_title} user={d.user} csrf={d.csrf} sidebarOpen={d.sidebarOpen}>
       <div className="mx-auto w-full min-w-0 max-w-7xl space-y-5 px-4 py-6 sm:px-7">
-        <nav aria-label="流量分析" className="flex flex-wrap items-center gap-5 border-b text-sm">
-          {tabs.map(([key, title]) => (
-            <a
-              key={key}
-              href={url({ tab: key })}
-              aria-current={tab === key ? "page" : undefined}
-              className="border-b-2 border-transparent pb-3 text-muted-foreground aria-[current=page]:border-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-            >
-              {title}
-            </a>
-          ))}
-          <a href="/admin/analytics" className="ml-auto pb-3 text-muted-foreground">
-            文章统计 →
-          </a>
-        </nav>
+        <DashboardTabs tab={tab} traffic={traffic} start={d.start} end={d.end} today={d.today} />
         {d.policy.enabled === 0 && (
           <p role="status" className="text-sm text-amber-600">
             统计采集已暂停，已有数据仍可查询。

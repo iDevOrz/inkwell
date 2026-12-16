@@ -13,7 +13,7 @@ unless-stopped，避免重启后争抢端口。保存旧发布分支 SHA 和对�
 
 设置 INKWELL_COMPOSE_ACR=true 后，下一次 main push 通过 CI 才会发布新版本。
 此模式暂停更新 release/git-deploy。两个完整 SHA 镜像都推送后，Actions 最后更新
-inkwell-backend:production-pair。该标签包含版本、镜像 ID 和 /release 下的部署文件，不能当成后端运行。
+inkwell-backend:production-pair。该标签包含版本、镜像清单摘要 和 /release 下的部署文件，不能当成后端运行。
 ECS 只轮询 ACR。手动 workflow_dispatch 只打包，不能发布。
 如遇不兼容数据库迁移，先停定时器并单独安排维护。
 
@@ -62,10 +62,12 @@ STAGE_ONLY 改为 0，手动再启动一次服务。切换前会在临时副本�
 成功后保留最近五份本机备份以及当前和上一版受管镜像。不会清理整个 Docker 缓存。
 资源门槛仅在拉取和切换前检查，不能限制 Docker 解包时的内存峰值。
 
-首次切换失败会尝试关闭 Compose 并恢复旧容器，以后失败则尝试启动上一对镜像。
+首次切换前如旧容器不兼容新迁移，必须设置 FIRST_FALLBACK 为兼容版本的完整 SHA，预先准备两个 localhost 镜像。脚本会在迁移后的副本上检查回退镜像。首次失败且旧容器均已停止时将用 Compose 启动该版本，成功上线后移除 FIRST_FALLBACK。未设置时首次失败会尝试关闭 Compose 并恢复旧容器，以后失败则尝试启动上一对镜像。
 中断或失败留下 pending，禁止自动重试。备份不自动覆盖数据库，以免丢失新写入。
 先停定时器，等待执行结束，查看日志、current、previous、pending 和实际运行镜像。
 检查数据库兼容性和服务健康后再归档 pending。修复发布版本后再恢复定时器。
+
+旧容器不兼容迁移时，先核实冻结的 release/git-deploy 对应兼容版本，使用面板按该分支重新创建服务并恢复私网别名，不能直接启动旧容器。下面的命令仅适用于旧容器已兼容的情况。
 
 手动退回 Git Deploy 时先停用新定时器并等待服务退出，确认数据库兼容且旧容器可用。
 下列命令要求与服务相同的环境变量和当前完整 VERSION，不能直接用 shell 执行配置文件。

@@ -53,7 +53,8 @@ class AcrUpdate(unittest.TestCase):
     @patch.object(deploy, "guard")
     @patch.object(deploy, "run")
     def test_stage_and_pending(self, run, guard):
-        run.side_effect = ["", PAIR, "", "", PAIR.split()[1], "", "", PAIR.split()[2], ""]
+        run.side_effect = ["", PAIR, "", "", "example.org/test/inkwell-backend@" + PAIR.split()[1],
+                           "", "", "example.org/test/inkwell-frontend@" + PAIR.split()[2], ""]
         deploy.update()
         self.assertEqual(run.call_count, 9)
         self.assertFalse((self.state / "current").exists())
@@ -72,6 +73,15 @@ class AcrUpdate(unittest.TestCase):
         self.assertEqual(run.call_args_list, [call("docker", "stop", *reversed(deploy.LEGACY)),
                                              call("docker", "start", *deploy.LEGACY)])
         health.assert_called_once()
+        self.assertTrue((self.state / "pending").exists())
+
+    @patch.object(deploy, "start")
+    @patch.object(deploy, "run", return_value="")
+    def test_compatible_fallback(self, run, start):
+        start.side_effect = [RuntimeError("failed"), None]
+        with self.assertRaisesRegex(RuntimeError, "failed"):
+            deploy.switch(PAIR, "", "d"*40)
+        self.assertEqual(start.call_args_list, [call(SHA), call("d"*40)])
         self.assertTrue((self.state / "pending").exists())
 
     @patch.object(deploy, "start")

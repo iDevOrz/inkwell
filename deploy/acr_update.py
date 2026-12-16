@@ -50,9 +50,11 @@ def stage(prefix, target):
         image = f"inkwell-{name}:{sha}"
         remote = f"{prefix}/{image}"
         run("docker", "pull", "--platform", "linux/amd64", remote, timeout=900)
-        actual = run("docker", "image", "inspect", "-f", "{{.Id}}", remote)
-        require(actual == expected, f"Unexpected {name} image ID")
-        run("docker", "tag", actual, f"localhost/{image}")
+        pinned = f"{prefix}/inkwell-{name}@{expected}"
+        digests = run("docker", "image", "inspect", "-f",
+                      '{{range .RepoDigests}}{{println .}}{{end}}', remote)
+        require(pinned in digests.splitlines(), f"Unexpected {name} manifest")
+        run("docker", "tag", pinned, f"localhost/{image}")
 
 
 def backup(data):
@@ -71,7 +73,7 @@ def backup(data):
     return dest
 
 
-def rehearse(snapshot, sha):
+def rehearse(snapshot, sha, fallback):
     # Old SQLx binaries can reject a database with newer migrations.
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         db = Path(tmp) / "inkwell.db"
@@ -85,6 +87,13 @@ def rehearse(snapshot, sha):
             require(conn.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Bad migration")
         if os.getenv("FIRST_SWITCH") != sha and os.getenv("MIGRATION_SHA") != sha:
             require(schema(snapshot) == schema(db), "Review migration and set MIGRATION_SHA")
+        if fallback:
+            require(re.fullmatch("[a-f0-9]{40}", fallback), "Invalid fallback SHA")
+            run("docker", "image", "inspect", "-f", "{{.Id}}",
+                "localhost/inkwell-frontend:" + fallback)
+            run("docker", "run", "--rm", "--pull=never", "--network=none",
+                "--memory=128m", "-v", tmp + ":/app/data",
+                "localhost/inkwell-backend:" + fallback, "inkwell", "migrate")
 
 
 def schema(path):
@@ -110,7 +119,7 @@ def start(sha):
     health()
 
 
-def switch(target, previous):
+def switch(target, previous, fallback=""):
     sha = target.split()[0]
     pending = STATE / "pending"
     pending.write_text(target)
@@ -122,6 +131,8 @@ def switch(target, previous):
         print("Switch failed, restoring previous containers. Check pending.", flush=True)
         if previous:
             start(previous.split()[0])
+        elif fallback and not set(run("docker", "ps", "--format", "{{.Names}}").splitlines()).intersection(LEGACY):
+            start(fallback)
         else:
             compose(sha, "down")
             run("docker", "start", *LEGACY)
@@ -190,10 +201,11 @@ def update():
                 backend)
     require(mount and Path(mount).samefile(data), "Wrong data directory")
     health()
-    rehearse(backup(data), sha)
+    fallback = os.getenv("FIRST_FALLBACK", "") if not previous else ""
+    rehearse(backup(data), sha, previous.split()[0] if previous else fallback)
     require(pair(prefix) == target, "Release changed during staging")
     guard()
-    switch(target, previous)
+    switch(target, previous, fallback)
     (STATE / ("managed-" + sha)).touch()
     cleanup(previous)
 

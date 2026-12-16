@@ -13,11 +13,13 @@ unless-stopped，避免重启后争抢端口。保存旧发布分支 SHA 和对�
 
 设置 INKWELL_COMPOSE_ACR=true 后，下一次 main push 通过 CI 才会发布新版本。
 此模式暂停更新 release/git-deploy。两个完整 SHA 镜像都推送后，Actions 最后更新
-inkwell-backend:production-pair。该标签只包含版本和镜像 ID，不能当成后端运行。
+inkwell-backend:production-pair。该标签包含版本、镜像 ID 和 /release 下的部署文件，不能当成后端运行。
 ECS 只轮询 ACR。手动 workflow_dispatch 只打包，不能发布。
 如遇不兼容数据库迁移，先停定时器并单独安排维护。
 
 ## 首次安装与预演
+
+也可从 production-pair 镜像通过 docker create 和 docker cp 取出 /release 下的文件。逐个核对已审核提交的 SHA256 后再安装，定时器不会自动更新这些文件。
 
 以 root 登录同地域 ACR VPC 域名，使用尽量小的拉取权限。在已审核的仓库根目录安装。
 
@@ -40,7 +42,7 @@ INKWELL_DATA_DIR=/var/lib/dockpanel/git-data/inkwell-backend/app/data
 BACKEND_PORT=7000
 INKWELL_PORT=35889
 ADMIN_USER=admin
-ADMIN_PASSWORD=填入现有密码
+# 已有 SQLite 账号无需设置 ADMIN_PASSWORD，保留已有密码哈希
 TRUST_PROXY_HEADERS=true
 INKWELL_TRUST_PROXY_HEADERS=true
 INKWELL_TRUST_REAL_IP_HEADER=true
@@ -49,7 +51,7 @@ STAGE_ONLY=1
 
 执行 systemctl start inkwell-acr.service 后查看 journalctl -u inkwell-acr.service。
 预演只准备镜像，不更新容器。确认 Verified 后将 FIRST_SWITCH 设为该完整 SHA，
-STAGE_ONLY 改为 0，手动再启动一次服务。首次切换会停止原容器，保留其配置。
+STAGE_ONLY 改为 0，手动再启动一次服务。切换前会在临时副本上运行迁移。此后如果发现迁移版本变化，需先复核回退兼容性并设置 MIGRATION_SHA 为目标完整提交号，完成后移除。旧版 SQLx 可能拒绝新增迁移，须预备兼容该数据库的回退镜像。首次切换会停止原容器，保留其配置。
 核对首页、管理后台、文章、访客 IP、MMDB、上传和重启策略，删除 FIRST_SWITCH，
 最后执行 systemctl enable --now inkwell-acr.timer。每次结束约十分钟后再次检查。
 此后应用镜像自动更新，Compose 文件及部署程序变更仍需审核后重新安装。

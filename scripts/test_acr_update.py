@@ -31,6 +31,11 @@ class AcrUpdate(unittest.TestCase):
         self.addCleanup(db.close)
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("CREATE TABLE site_visits AS SELECT 42 AS id")
+        db.execute("CREATE TABLE users(role TEXT)")
+        db.commit()
+        with self.assertRaisesRegex(RuntimeError, "administrator"):
+            deploy.backup(self.state)
+        db.execute("INSERT INTO users VALUES ('admin')")
         db.commit()
         deploy.backup(self.state)
         saved = sqlite3.connect(next(self.state.glob("backup-*.db")))

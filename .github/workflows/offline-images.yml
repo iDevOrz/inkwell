@@ -133,6 +133,9 @@ jobs:
       group: inkwell-production-release
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Publish one production pointer after both image pushes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -150,9 +153,11 @@ jobs:
           export DOCKER_CONFIG=$(mktemp -d)
           trap 'docker logout "$REGISTRY" >/dev/null' EXIT
           printf '%s' "$PASSWORD" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
-          cd "$(mktemp -d)"
+          bundle=$(mktemp -d)
+          cp compose.production.yml deploy/acr_update.py deploy/inkwell-acr.{service,timer} "$bundle/"
+          cd "$bundle"
           echo "$GITHUB_SHA" > revision
-          printf 'FROM scratch\nCOPY revision /revision\n' | docker build --platform linux/amd64 \
+          printf 'FROM scratch\nCOPY . /release/\n' | docker build --platform linux/amd64 \
             --label "inkwell.pair=$GITHUB_SHA $BACKEND $FRONTEND" -t "$marker" -f - .
           [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]] || exit 0
           docker push "$marker"

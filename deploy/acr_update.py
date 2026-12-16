@@ -5,6 +5,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
@@ -59,12 +60,36 @@ def backup(data):
     require(db.is_file() and db.stat().st_size > 0, "Missing existing inkwell.db")
     dest = STATE / f"backup-{time.time_ns()}.db"
     require(shutil.disk_usage(STATE).free > db.stat().st_size + 2**30, "Backup disk full")
-    with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True)) as src, \
-            closing(sqlite3.connect(dest)) as dst:
+    with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True)) as src:
         src.execute("SELECT 1 FROM site_visits LIMIT 1")
-        src.backup(dst, pages=256)
-        require(dst.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Bad backup")
+        require(src.execute("SELECT 1 FROM users WHERE role='admin' LIMIT 1").fetchone(),
+                "Missing existing administrator")
+        with closing(sqlite3.connect(dest)) as dst:
+            src.backup(dst, pages=256)
+            require(dst.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Bad backup")
     print("Verified backup", dest, flush=True)
+    return dest
+
+
+def rehearse(snapshot, sha):
+    # Old SQLx binaries can reject a database with newer migrations.
+    with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+        db = Path(tmp) / "inkwell.db"
+        shutil.copyfile(snapshot, db)
+        os.chown(tmp, 10001, -1)
+        os.chown(db, 10001, -1)
+        run("docker", "run", "--rm", "--pull=never", "--network=none",
+            "--memory=128m", "-v", tmp + ":/app/data", "localhost/inkwell-backend:" + sha,
+            "inkwell", "migrate")
+        with closing(sqlite3.connect(db)) as conn:
+            require(conn.execute("PRAGMA quick_check").fetchall() == [("ok",)], "Bad migration")
+        if os.getenv("FIRST_SWITCH") != sha and os.getenv("MIGRATION_SHA") != sha:
+            require(schema(snapshot) == schema(db), "Review migration and set MIGRATION_SHA")
+
+
+def schema(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT version, checksum FROM _sqlx_migrations ORDER BY version").fetchall()
 
 
 def compose(sha, *args):
@@ -165,7 +190,7 @@ def update():
                 backend)
     require(mount and Path(mount).samefile(data), "Wrong data directory")
     health()
-    backup(data)
+    rehearse(backup(data), sha)
     require(pair(prefix) == target, "Release changed during staging")
     guard()
     switch(target, previous)

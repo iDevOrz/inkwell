@@ -7,7 +7,7 @@ services:
     environment:
       SITE_URL: "${SITE_URL:?Set SITE_URL}"
       ADMIN_USER: "${ADMIN_USER:-admin}"
-      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       MCP_TOKEN: "${MCP_TOKEN:-}"
       MCP_TOKEN_SCOPES: "${MCP_TOKEN_SCOPES:-read,write,review}"
       INKWELL_GEOIP_DB: "${INKWELL_GEOIP_DB:-}"

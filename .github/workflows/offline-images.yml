@@ -27,6 +27,8 @@ jobs:
     outputs:
       backend: ${{ steps.publish.outputs.backend }}
       frontend: ${{ steps.publish.outputs.frontend }}
+      backend_digest: ${{ steps.publish.outputs.backend_digest }}
+      frontend_digest: ${{ steps.publish.outputs.frontend_digest }}
     name: Package ${{ matrix.arch }} images
     strategy:
       matrix:
@@ -93,7 +95,10 @@ jobs:
             image="inkwell-$service:$GITHUB_SHA"
             remote="$REGISTRY/$NAMESPACE/$image"
             docker tag "$image" "$remote"
-            docker push "$remote"
+            docker push "$remote" | tee "$RUNNER_TEMP/$service.push"
+            digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/$service.push")
+            [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+            echo "${service}_digest=$digest" >> "$GITHUB_OUTPUT"
             echo "$service=$(docker image inspect --format '{{.Id}}' "$image")" >> "$GITHUB_OUTPUT"
           done
 
@@ -105,7 +110,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'workflow_run'
+    if: github.event_name == 'workflow_run' && vars.INKWELL_COMPOSE_ACR != 'true'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -122,3 +127,42 @@ jobs:
           BACKEND: ${{ needs.package.outputs.backend }}
           FRONTEND: ${{ needs.package.outputs.frontend }}
         run: bash scripts/publish_release.sh
+
+  compose:
+    if: github.event_name == 'workflow_run' && vars.INKWELL_COMPOSE_ACR == 'true'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    concurrency:
+      group: inkwell-production-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Publish one production pointer after both image pushes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ vars.ACR_REGISTRY }}
+          NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          USERNAME: ${{ secrets.ACR_USERNAME }}
+          PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          BACKEND: ${{ needs.package.outputs.backend_digest }}
+          FRONTEND: ${{ needs.package.outputs.frontend_digest }}
+        run: |
+          set -euo pipefail
+          [[ $REGISTRY =~ ^[a-z0-9.-]+$ && $NAMESPACE =~ ^[a-z0-9_-]+$ ]]
+          [[ $BACKEND =~ ^sha256:[a-f0-9]{64}$ && $FRONTEND =~ ^sha256:[a-f0-9]{64}$ ]]
+          marker="$REGISTRY/$NAMESPACE/inkwell-backend:production-pair"
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout "$REGISTRY" >/dev/null' EXIT
+          printf '%s' "$PASSWORD" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          bundle=$(mktemp -d)
+          cp compose.production.yml deploy/acr_update.py deploy/inkwell-acr.{service,timer} "$bundle/"
+          cd "$bundle"
+          echo "$GITHUB_SHA" > revision
+          printf 'FROM scratch\nCOPY . /release/\n' | docker build --platform linux/amd64 \
+            --label "inkwell.pair=$GITHUB_SHA $BACKEND $FRONTEND" -t "$marker" -f - .
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]] || exit 0
+          docker push "$marker"

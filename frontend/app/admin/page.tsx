@@ -98,7 +98,7 @@ export default async function TrafficPage({
                   name="q"
                   defaultValue={filter.q}
                   aria-label="检索日志"
-                  placeholder="IP、标题、路径、来源、设备或 UA"
+                  placeholder="IP、标题、路径、入口、搜索词、判定或 UA"
                 />
                 <input
                   className={input}
@@ -143,6 +143,15 @@ export default async function TrafficPage({
               <p className="mb-4 text-xs text-muted-foreground">
                 每页 50 条 · 明细保留 {d.policy.keep_days} 天 · 原始 IP 最多保留 7 天 · 点击客户端查看 UA
               </p>
+              {filter.visitor && d.rows.length > 0 && (
+                <div className="mb-4 flex flex-wrap gap-4 rounded-lg bg-muted p-3 text-sm">
+                  <strong>本页轨迹</strong>
+                  <span>{new Set(d.rows.map(r => r.session_key).filter(Boolean)).size} 个已识别会话</span>
+                  <span>{d.rows.length} 条请求</span>
+                  <span>{d.rows.filter(r => r.counted && !r.bot).length} 次有效阅读</span>
+                  <span>访问跨度 {Math.max(...d.rows.map(r => r.visited_at)) - Math.min(...d.rows.map(r => r.visited_at))} 秒</span>
+                </div>
+              )}
               <Visits rows={d.rows} offset={d.offset} csrf={d.csrf} range={range} />
               <nav className="mt-4 flex justify-end gap-5 text-sm" aria-label="日志分页">
                 {d.page > 1 && <a href={url({ ...filter, page: String(d.page - 1) })}>上一页</a>}第 {d.page}{" "}

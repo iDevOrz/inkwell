@@ -8,8 +8,11 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (!pathname.startsWith("/admin")) {
     const match = /^\/(?:archives|posts)\/([^/]+)$/.exec(pathname);
     const prefetch = request.headers.get("purpose") === "prefetch" || request.headers.has("sec-purpose");
-    const response = NextResponse.next();
-    if (request.method === "GET" && !prefetch && !request.headers.has("rsc")) {
+    const confirm = request.method === "POST" && request.headers.get("x-iw-confirm");
+    if (confirm && (!/^[a-f0-9-]{36}$/.test(confirm) ||
+        request.headers.get("sec-fetch-site") === "cross-site")) return new NextResponse(null, {status: 400});
+    const response = confirm ? new NextResponse(null, {status: 204}) : NextResponse.next();
+    if (confirm || (request.method === "GET" && !prefetch && !request.headers.has("rsc"))) {
       const view = new URL(match ? "/api/public/articles/" + match[1] + "/view" : "/api/public/site-view", origin);
       if (!match) {
         try { view.searchParams.set("path", decodeURIComponent(pathname)); }
@@ -18,10 +21,19 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
       const utmSource = request.nextUrl.searchParams.get("utm_source");
       if (utmSource && /^[A-Za-z0-9._-]{1,80}$/.test(utmSource)) view.searchParams.set("utm_source", utmSource);
       const headers = new Headers();
+      const id = confirm || crypto.randomUUID();
+      headers.set("x-iw-event", id);
+      if (!confirm) {
+        response.headers.append("Server-Timing", `iw;desc="${id}"`);
+        response.headers.set("Cache-Control", "private, no-store");
+        headers.set("x-iw-pending", "1");
+      }
       for (const field of ["cookie", "referer", "user-agent"]) {
         const value = request.headers.get(field);
         if (value) headers.set(field, value);
       }
+      if (confirm && request.headers.has("x-iw-origin"))
+        headers.set("referer", request.headers.get("x-iw-origin")!);
       if (process.env.INKWELL_VISITOR_COOKIE === "true" && !request.cookies.has("iw_visitor") && request.headers.get("dnt") !== "1") {
         const id = crypto.randomUUID();
         response.cookies.set("iw_visitor", id, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: 30 * 86400 });

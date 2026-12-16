@@ -157,7 +157,7 @@ async fn cookie_deduplication_paging_and_role_checks() {
     hit(&app, "/tags/does-not-exist", "").await;
     let (_, body) = app
         .page(
-            "/api/admin/traffic?page=2&channel=AI%20%E5%8A%A9%E6%89%8B",
+            "/api/admin/traffic?traffic=all&page=2&channel=AI%20%E5%8A%A9%E6%89%8B",
             Some(&admin),
         )
         .await;
@@ -192,4 +192,83 @@ async fn cookie_deduplication_paging_and_role_checks() {
         )
         .await;
     assert_eq!(res.status(), 400);
+}
+
+#[tokio::test]
+async fn raw_events_confirmation_sessions_and_bursts() {
+    let app = TestApp::with_trusted_proxy().await;
+    for (id, pending) in [(1, true), (1, false), (1, false), (2, false)] {
+        let mut req = Request::post("/api/public/site-view?path=/")
+            .header("x-forwarded-for", "192.0.2.7")
+            .header(header::USER_AGENT, "Chrome/122.0")
+            .header("x-iw-event", format!("42dad050-bf34-4a57-96e2-{id:012}"));
+        if pending {
+            req = req.header("x-iw-pending", "1").header(
+                header::REFERER,
+                "https://www.baidu.com/s?wd=rust+blog&token=private",
+            );
+        }
+        assert_eq!(
+            app.send(req.body(Body::empty()).unwrap()).await.status(),
+            204
+        );
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM site_visits WHERE counted=1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, i64::from(!pending));
+    }
+    hit(&app, "/search", "").await;
+    let row:(i64,i64,String,String)=sqlx::query_as("SELECT count(*),count(distinct session_key),min(entry_source),max(keyword) FROM site_visits").fetch_one(&app.pool).await.unwrap();
+    assert_eq!(row, (3, 1, "www.baidu.com".into(), "rust blog".into()));
+    for _ in 0..5 {
+        hit(&app, "/", "").await;
+    }
+    let bot: i64 = sqlx::query_scalar("SELECT bot FROM site_visits ORDER BY id DESC LIMIT 1")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(bot, 1);
+    sqlx::query("UPDATE site_visits SET visited_at=visited_at-1801")
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    hit(&app, "/", "").await;
+    let n: i64 = sqlx::query_scalar("SELECT count(distinct session_key) FROM site_visits")
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 2);
+}
+
+#[tokio::test]
+async fn same_page_counts_again_after_window_and_does_not_store_arbitrary_queries() {
+    let app = TestApp::with_trusted_proxy().await;
+    for age in [0, 0, 30] {
+        if age == 30 {
+            sqlx::query("UPDATE site_visits SET visited_at=visited_at-30")
+                .execute(&app.pool)
+                .await
+                .unwrap();
+        }
+        let res = app
+            .send(
+                Request::post("/api/public/site-view?path=/")
+                    .header("x-forwarded-for", "192.0.2.9")
+                    .header(header::REFERER, "https://fakegoogle.com/?q=private")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+        assert_eq!(res.status(), 204);
+    }
+    let rows: Vec<(i64, String)> =
+        sqlx::query_as("SELECT counted,keyword FROM site_visits ORDER BY id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        rows,
+        vec![(1, String::new()), (0, String::new()), (1, String::new())]
+    );
 }

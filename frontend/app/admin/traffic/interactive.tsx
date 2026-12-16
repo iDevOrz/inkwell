@@ -161,6 +161,11 @@ export type Visit = {
   source: string;
   bot: number;
   agent: string;
+  reason: string;
+  counted: number;
+  keyword: string;
+  entry_source: string;
+  session_key: string;
   browser: string;
   platform: string;
   device: string;
@@ -236,6 +241,10 @@ export function Visits({
                   <td className="min-w-44 max-w-72 break-all py-3 pr-5">
                     {r.title || (r.path === "/" ? "首页" : r.path)}
                     {r.title && <p className="text-xs text-muted-foreground">{r.path}</p>}
+                    {r.reason && <p className={r.counted ? "text-xs text-muted-foreground" : "text-xs text-amber-600"}>
+                      {r.reason}{!r.counted && " · 不计 PV"}
+                    </p>}
+                    {r.session_key && <p className="text-xs text-muted-foreground">会话 {r.session_key.slice(0, 8)}</p>}
                     {r.visitor && (
                       <a
                         className="text-xs underline underline-offset-2"
@@ -251,6 +260,8 @@ export function Visits({
                   </td>
                   <td className="min-w-32 max-w-48 break-all py-3 pr-5">
                     {r.channel}
+                    {r.keyword && <p className="text-xs">搜索词 · {r.keyword}</p>}
+                    {r.entry_source && <p className="text-xs">入口 · {sourceName(r.entry_source)}</p>}
                     <p className="text-xs text-muted-foreground">{sourceName(r.source)}</p>
                   </td>
                   <td className="min-w-44 max-w-64 py-3">

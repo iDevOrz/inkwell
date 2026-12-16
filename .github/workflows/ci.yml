@@ -140,6 +140,19 @@ jobs:
           docker compose up -d --wait
           curl --fail --silent "$SITE_URL/" | grep -F "/_next/" > /dev/null
 
+          # Reuse the images and data to exercise a first Compose cutover.
+          export VERSION="$GITHUB_SHA"
+          docker tag "$(docker compose images -q inkwell)" "localhost/inkwell-backend:$VERSION"
+          docker tag "$(docker compose images -q frontend)" "localhost/inkwell-frontend:$VERSION"
+          docker compose down
+          production() { docker compose -p inkwell-acr -f compose.production.yml "$@"; }
+          trap 'production logs; production down' EXIT
+          for service in inkwell frontend; do
+            production up -d --no-deps --no-build --pull never --wait --wait-timeout 90 "$service"
+          done
+          curl --fail --silent http://127.0.0.1:7000/healthz
+          curl --fail --silent "$SITE_URL/" | grep -F "deployment-smoke-" > /dev/null
+
   coverage:
     name: Test coverage
     runs-on: ubuntu-latest

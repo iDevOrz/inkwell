@@ -105,7 +105,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'workflow_run'
+    if: github.event_name == 'workflow_run' && vars.INKWELL_COMPOSE_ACR != 'true'
     needs: package
     runs-on: ubuntu-24.04
     permissions:
@@ -122,3 +122,37 @@ jobs:
           BACKEND: ${{ needs.package.outputs.backend }}
           FRONTEND: ${{ needs.package.outputs.frontend }}
         run: bash scripts/publish_release.sh
+
+  compose:
+    if: github.event_name == 'workflow_run' && vars.INKWELL_COMPOSE_ACR == 'true'
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    concurrency:
+      group: inkwell-production-release
+      cancel-in-progress: false
+    steps:
+      - name: Publish one production pointer after both image pushes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY: ${{ vars.ACR_REGISTRY }}
+          NAMESPACE: ${{ vars.ACR_NAMESPACE }}
+          USERNAME: ${{ secrets.ACR_USERNAME }}
+          PASSWORD: ${{ secrets.ACR_PASSWORD }}
+          BACKEND: ${{ needs.package.outputs.backend }}
+          FRONTEND: ${{ needs.package.outputs.frontend }}
+        run: |
+          set -euo pipefail
+          [[ $REGISTRY =~ ^[a-z0-9.-]+$ && $NAMESPACE =~ ^[a-z0-9_-]+$ ]]
+          [[ $BACKEND =~ ^sha256:[a-f0-9]{64}$ && $FRONTEND =~ ^sha256:[a-f0-9]{64}$ ]]
+          marker="$REGISTRY/$NAMESPACE/inkwell-backend:production-pair"
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'docker logout "$REGISTRY" >/dev/null' EXIT
+          printf '%s' "$PASSWORD" | docker login "$REGISTRY" -u "$USERNAME" --password-stdin
+          cd "$(mktemp -d)"
+          echo "$GITHUB_SHA" > revision
+          printf 'FROM scratch\nCOPY revision /revision\n' | docker build --platform linux/amd64 \
+            --label "inkwell.pair=$GITHUB_SHA $BACKEND $FRONTEND" -t "$marker" -f - .
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]] || exit 0
+          docker push "$marker"

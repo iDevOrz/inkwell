@@ -1,0 +1,13 @@
+[Unit]
+Description=Stage verified Inkwell images from ACR
+After=docker.service network-online.target
+ConditionPathExists=/etc/inkwell-acr/config
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/inkwell-acr/config
+ExecStart=/usr/bin/python3 /etc/inkwell-acr/acr_update.py
+TimeoutStartSec=45min
+Nice=15
+IOSchedulingClass=idle
+MemoryMax=160M

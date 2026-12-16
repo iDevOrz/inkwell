@@ -1,0 +1,47 @@
+services:
+  inkwell:
+    image: localhost/inkwell-backend:${VERSION:?Set VERSION}
+    pull_policy: never
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-7000}:3000"
+    environment:
+      SITE_URL: "${SITE_URL:?Set SITE_URL}"
+      ADMIN_USER: "${ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}"
+      MCP_TOKEN: "${MCP_TOKEN:-}"
+      MCP_TOKEN_SCOPES: "${MCP_TOKEN_SCOPES:-read,write,review}"
+      INKWELL_GEOIP_DB: "${INKWELL_GEOIP_DB:-}"
+      TRUST_PROXY_HEADERS: "${TRUST_PROXY_HEADERS:-false}"
+      SESSION_DAYS: "${SESSION_DAYS:-14}"
+      MAX_UPLOAD_BYTES: "${MAX_UPLOAD_BYTES:-10485760}"
+      RUST_LOG: "${RUST_LOG:-inkwell=info,tower_http=info}"
+    volumes:
+      - "${INKWELL_DATA_DIR:?Set INKWELL_DATA_DIR}:/app/data"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "inkwell", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  frontend:
+    image: localhost/inkwell-frontend:${VERSION:?Set VERSION}
+    pull_policy: never
+    environment:
+      INKWELL_API_ORIGIN: http://inkwell:3000
+      INKWELL_VISITOR_COOKIE: "${INKWELL_VISITOR_COOKIE:-false}"
+      INKWELL_TRUST_PROXY_HEADERS: "${INKWELL_TRUST_PROXY_HEADERS:-false}"
+      INKWELL_TRUST_REAL_IP_HEADER: "${INKWELL_TRUST_REAL_IP_HEADER:-false}"
+    ports:
+      - "127.0.0.1:${INKWELL_PORT:-35889}:3000"
+    depends_on:
+      inkwell:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

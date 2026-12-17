@@ -326,7 +326,15 @@ async fn track(
 ) {
     let source = visit_source(headers, &site.site_url, query);
     let agent = user_agent(headers).unwrap_or_default();
+    let key = headers
+        .get("x-iw-event")
+        .and_then(|v| v.to_str().ok())
+        .filter(|k| k.len() == 36 && k.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'));
+    let keyword = search_term(headers);
     let event = crate::repo::traffic::Event {
+        key,
+        keyword: &keyword,
+        pending: key.is_some() && headers.contains_key("x-iw-pending"),
         path,
         content: content.map(|r| r.id),
         article: content.is_some_and(|r| r.kind == "post"),
@@ -411,4 +419,41 @@ pub async fn site_view(
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn search_term(headers: &HeaderMap) -> String {
+    let Some(url) = headers
+        .get(REFERER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| Url::parse(v).ok())
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+    else {
+        return String::new();
+    };
+    let host = url.host_str().unwrap_or_default();
+    let domains = [
+        ("baidu.com", "wd,word"),
+        ("google.com", "q"),
+        ("google.com.hk", "q"),
+        ("bing.com", "q"),
+        ("sogou.com", "query"),
+        ("so.com", "q"),
+        ("duckduckgo.com", "q"),
+    ];
+    let Some((_, keys)) = domains
+        .iter()
+        .find(|(h, _)| host == *h || host.strip_suffix(*h).is_some_and(|s| s.ends_with('.')))
+    else {
+        return String::new();
+    };
+    url.query_pairs()
+        .find(|(k, _)| keys.split(',').any(|v| v == k))
+        .map(|(_, v)| {
+            v.trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(100)
+                .collect()
+        })
+        .unwrap_or_default()
 }

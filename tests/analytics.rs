@@ -26,16 +26,23 @@ async fn public_article_views_are_aggregated_and_filterable() {
         .unwrap();
     }
     let admin = app.session_for("admin").await;
-    for (method, slug, expected) in [
+    for (i, (method, slug, expected)) in [
         (Method::GET, "one", StatusCode::OK),
         (Method::GET, "one", StatusCode::OK),
         (Method::GET, "two", StatusCode::OK),
         (Method::HEAD, "one", StatusCode::OK),
         (Method::GET, "draft", StatusCode::NOT_FOUND),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let response = app
             .send(
                 Request::builder()
+                    .header(
+                        header::COOKIE,
+                        format!("iw_visitor=42dad050-bf34-4a57-96e2-{i:012}"),
+                    )
                     .method(method)
                     .uri(format!("/archives/{slug}"))
                     .header(header::REFERER, "https://news.example/path?private=1")
@@ -176,7 +183,7 @@ async fn tag_filter_keeps_attribution_devices_and_trusted_ips_in_scope() {
         .unwrap();
     const DESKTOP: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
     const TABLET: &str = "Mozilla/5.0 (Linux; Android 13; Tablet) Chrome/131.0.0.0 Safari/537.36";
-    for (query, referrer, agent) in [
+    for (i, (query, referrer, agent)) in [
         (
             "?utm_source=Newsletter",
             "https://mail.example/read",
@@ -185,8 +192,15 @@ async fn tag_filter_keeps_attribution_devices_and_trusted_ips_in_scope() {
         ("", "http://test.local/", TABLET),
         ("", "https://search.example/?private=1", DESKTOP),
         ("", "", DESKTOP),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut request = Request::builder()
+            .header(
+                header::COOKIE,
+                format!("iw_visitor=42dad050-bf34-4a57-96e2-{i:012}"),
+            )
             .method(Method::POST)
             .uri(format!("/api/public/articles/hello-inkwell/view{query}"))
             .header(header::USER_AGENT, agent)

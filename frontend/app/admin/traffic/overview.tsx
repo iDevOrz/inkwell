@@ -25,6 +25,8 @@ const dimensions = [
   ["region", "地域分布"],
   ["source", "访问来源"],
   ["path", "热门页面"],
+  ["entry", "会话入口"],
+  ["keyword", "入站搜索词"],
 ];
 
 function points(d: Report) {
@@ -121,7 +123,7 @@ export function TrafficOverview({ d, traffic }: { d: Report; traffic: string }) 
             <Card key={key} className="min-w-0 rounded-2xl border-foreground/10 shadow-none">
               <CardHeader className="flex items-center justify-between">
                 <CardTitle>{title}</CardTitle>
-                <span className="text-xs text-muted-foreground">{ring ? "渠道占比" : "浏览量"}</span>
+                <span className="text-xs text-muted-foreground">{key === "entry" ? "会话数" : ring ? "渠道占比" : "浏览量"}</span>
               </CardHeader>
               <CardContent className={ring ? "flex flex-wrap items-center gap-6" : "space-y-2"}>
                 {!ranks.length && (
@@ -189,7 +191,7 @@ export function TrafficOverview({ d, traffic }: { d: Report; traffic: string }) 
                           </span>
                         </>
                       )}
-                      <span className="relative flex-1 truncate">{sourceName(label)}</span>
+                      <span className="relative flex-1 truncate">{key === "keyword" ? label : sourceName(label)}</span>
                       <ArrowUpRight size={13} className="hidden group-hover:block" />
                       <span className="relative font-medium tabular-nums">{fmt.format(count)}</span>
                       {ring && (

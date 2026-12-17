@@ -78,12 +78,21 @@ def main():
         "Referer": "https://analytics.example/article?private=1",
         "X-Forwarded-For": "203.0.113.15",
     }
-    request("/archives/" + slug, headers=headers, opener=anonymous)
+    def browse(path, client_headers):
+        client_headers = {**client_headers, "Cookie": "iw_visitor=" + str(uuid4())}
+        with anonymous.open(Request(base + path, headers=client_headers), timeout=15) as response:
+            timing = response.headers.get("Server-Timing", "")
+            event = re.search(r'iw;desc="([a-f0-9-]{36})"', timing)
+            assert event, timing
+            response.read()
+        for _ in range(2):  # A retried confirmation must not double count.
+            request(path, b"", {**client_headers, "X-IW-Confirm": event[1]}, 204, anonymous)
+
+    browse("/archives/" + slug, headers)
     real_ip_headers = {key: value for key, value in headers.items() if key != "X-Forwarded-For"}
     real_ip_headers["X-Real-IP"] = "203.0.113.16"
     check_real_ip = os.environ.get("INKWELL_TRUST_REAL_IP_HEADER", "").strip().lower() in ("1", "true", "yes", "on")
-    request("/archives/" + slug + "?utm_source=newsletter",
-            headers=real_ip_headers if check_real_ip else headers, opener=anonymous)
+    browse("/archives/" + slug + "?utm_source=newsletter", real_ip_headers if check_real_ip else headers)
     analytics_path = "/api/admin/analytics?article=" + post[1].decode()
     for _ in range(30):
         analytics = json.loads(request(analytics_path))["data"]

@@ -126,6 +126,7 @@ fn channel(s: &str) -> &'static str {
         "bing.com",
         "duckduckgo.com",
         "sogou.com",
+        "so.com",
         "yahoo.com",
     ]) {
         "搜索引擎"
@@ -149,12 +150,24 @@ pub struct Event<'a> {
     pub path: &'a str,
     pub content: Option<i64>,
     pub article: bool,
+    pub key: Option<&'a str>,
+    pub pending: bool,
+    pub keyword: &'a str,
     pub source: &'a str,
     pub agent: &'a str,
     pub ip: Option<&'a str>,
     pub cookie: Option<String>,
     pub timezone: chrono::FixedOffset,
 }
+#[derive(FromRow)]
+struct PreviousEvent {
+    id: i64,
+    path: String,
+    source: String,
+    visitor: Option<String>,
+    reason: String,
+}
+
 pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
     let p = policy(db).await?;
     let ip =
@@ -167,7 +180,7 @@ pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
     {
         return Ok(());
     }
-    let client = Client::from_user_agent(e.agent);
+    let mut client = Client::from_user_agent(e.agent);
     let hash = |v: String| sha256_hex(&format!("{}:{v}", p.salt));
     let visitor = e
         .cookie
@@ -179,26 +192,100 @@ pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
     let now = chrono::Utc::now().with_timezone(&e.timezone);
     let day = now.date_naive();
     let hour = i64::from(now.hour());
-    let bot = i64::from(client.is_bot);
     let mut tx = crate::db::begin_write(db).await?;
-    let mut article_visit = None;
-    if e.article
-        && let Some(id) = e.content
-    {
-        article_visit = super::analytics::record(&mut tx, day, id, e.source, e.ip, &client).await?;
-        if article_visit.is_none() {
-            return Ok(());
+    let ts = now.timestamp();
+    let mut source = e.source.to_owned();
+    let keyword = e.keyword;
+    let mut session = random_token(16);
+    let mut entry = source.clone();
+    let mut reason = if client.is_bot { "UA 机器人" } else { "" };
+    let mut duplicate = false;
+    let mut pending_id = None;
+    if let Some(key) = e.key {
+        let existing = sqlx::query_as::<_, PreviousEvent>(
+            "SELECT id,path,source,visitor,reason FROM site_visits WHERE event_key=$1",
+        )
+        .bind(key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(raw) = existing {
+            if e.pending || raw.reason != "未确认" || raw.visitor != visitor || raw.path != e.path
+            {
+                return Ok(());
+            }
+            source = raw.source;
+            pending_id = Some(raw.id);
         }
     }
-    sqlx::query(
-        "INSERT INTO traffic_hours(day,hour,bot,pv) VALUES ($1,$2,$3,1)
+    if let Some(who) = visitor.as_deref() {
+        if pending_id.is_none() && let Some((sid,first))=sqlx::query_as::<_,(String,String)>(
+            "SELECT session_key,entry_source FROM site_visits WHERE visitor=$1 AND visited_at>$2 AND session_key<>'' ORDER BY visited_at DESC,id DESC LIMIT 1")
+            .bind(who).bind(ts-1800).fetch_optional(&mut *tx).await? {
+            session=sid; entry=first;
+        }
+        let (burst,pages,repeated):(i64,i64,i64)=sqlx::query_as(
+            "SELECT COUNT(CASE WHEN visited_at>$2 THEN 1 END),COUNT(DISTINCT CASE WHEN visited_at>$3 AND path<>$4 THEN path END),COUNT(CASE WHEN path=$4 AND counted=1 AND bot=0 THEN 1 END) FROM site_visits WHERE visitor=$1 AND visited_at>$5 AND id<>$6")
+            .bind(who).bind(ts-2).bind(ts-10).bind(e.path).bind(ts-30).bind(pending_id.unwrap_or(-1)).fetch_one(&mut *tx).await?;
+        if !client.is_bot && (burst >= 4 || pages >= 9) {
+            client.is_bot = true;
+            reason = if burst >= 4 {
+                "2 秒内至少 5 次请求"
+            } else {
+                "10 秒内至少 10 个页面"
+            };
+        }
+        duplicate = repeated > 0 && !client.is_bot;
+    }
+    let counted = client.is_bot || (!e.pending && !duplicate);
+    if !client.is_bot {
+        reason = if e.pending {
+            "未确认"
+        } else if duplicate {
+            "30 秒内重复"
+        } else if e.key.is_some() {
+            "已确认"
+        } else {
+            "服务端"
+        };
+    }
+    let bot = i64::from(client.is_bot);
+    let source = source.as_str();
+    let mut article_visit = None;
+    if counted {
+        if e.article
+            && let Some(id) = e.content
+        {
+            article_visit =
+                super::analytics::record(&mut tx, day, id, source, e.ip, &client).await?;
+            if article_visit.is_none() {
+                return Ok(());
+            }
+        }
+        sqlx::query(
+            "INSERT INTO traffic_hours(day,hour,bot,pv) VALUES ($1,$2,$3,1)
         ON CONFLICT(day,hour,bot) DO UPDATE SET pv=traffic_hours.pv+1",
-    )
-    .bind(day.to_string())
-    .bind(hour)
-    .bind(bot)
-    .execute(&mut *tx)
-    .await?;
+        )
+        .bind(day.to_string())
+        .bind(hour)
+        .bind(bot)
+        .execute(&mut *tx)
+        .await?;
+    }
+    // Confirm in place so log IDs, original arrival times and geography stay stable.
+    if let Some(id) = pending_id {
+        sqlx::query(
+            "UPDATE site_visits SET counted=$1,reason=$2,bot=$3,article_visit=$4 WHERE id=$5",
+        )
+        .bind(i64::from(counted))
+        .bind(reason)
+        .bind(bot)
+        .bind(article_visit)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(());
+    }
     if p.geo != 0
         && p.geo_online != 0
         && region.is_empty()
@@ -207,11 +294,11 @@ pub async fn collect(db: &AnyPool, e: Event<'_>) -> AppResult<()> {
     {
         region = super::geo::cached_or_queue(&mut tx, key, now.timestamp()).await?;
     }
-    sqlx::query("INSERT INTO site_visits(visited_at,day,hour,path,content_id,article_visit,visitor,ip_key,ip,source,channel,region,bot,browser,platform,device,agent)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
+    sqlx::query("INSERT INTO site_visits(visited_at,day,hour,path,content_id,article_visit,visitor,ip_key,ip,source,channel,region,bot,browser,platform,device,agent,event_key,session_key,entry_source,keyword,reason,counted)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)")
         .bind(now.timestamp()).bind(day.to_string()).bind(hour).bind(e.path).bind(e.content).bind(article_visit)
-        .bind(visitor).bind(ip_key).bind(ip.map(|i|i.to_string())).bind(e.source)
-        .bind(channel(e.source)).bind(region).bind(bot).bind(client.browser).bind(client.platform).bind(client.device).bind(e.agent)
+        .bind(visitor).bind(ip_key).bind(ip.map(|i|i.to_string())).bind(source)
+        .bind(channel(source)).bind(region).bind(bot).bind(client.browser).bind(client.platform).bind(client.device).bind(e.agent).bind(e.key).bind(session).bind(entry).bind(keyword).bind(reason).bind(i64::from(counted))
         .execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())

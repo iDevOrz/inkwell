@@ -35,11 +35,16 @@ struct Row {
     platform: String,
     device: String,
     agent: String,
+    session_key: String,
+    entry_source: String,
+    keyword: String,
+    reason: String,
+    counted: i64,
 }
 
 fn csv(rows: &[Row], offset: i32) -> String {
     let mut out = String::from(
-        "\u{feff}时间,页面,路径,IP,来源,渠道,地域,类型,浏览器,系统,设备,User-Agent\r\n",
+        "\u{feff}时间,页面,路径,IP,来源,渠道,地域,类型,浏览器,系统,设备,User-Agent,会话,入口,搜索词,判定\r\n",
     );
     for r in rows {
         let date = crate::util::format_date(r.visited_at, offset, "%Y-%m-%d %H:%M:%S");
@@ -56,6 +61,10 @@ fn csv(rows: &[Row], offset: i32) -> String {
             &r.platform,
             &r.device,
             &r.agent,
+            &r.session_key,
+            &r.entry_source,
+            &r.keyword,
+            &r.reason,
         ]
         .iter()
         .enumerate()
@@ -126,11 +135,11 @@ pub(super) async fn report(
         Vec::new()
     } else {
         sqlx::query_as::<_,Row>("SELECT v.id,v.visited_at,v.path,COALESCE(c.title,'') AS title,
-        CASE WHEN v.visited_at >= $4 THEN v.ip ELSE NULL END AS ip,v.visitor,v.source,v.channel,v.region,v.bot,v.browser,v.platform,v.device,v.agent
+        CASE WHEN v.visited_at >= $4 THEN v.ip ELSE NULL END AS ip,v.visitor,v.source,v.channel,v.region,v.bot,v.browser,v.platform,v.device,v.agent,v.session_key,v.entry_source,v.keyword,v.reason,v.counted
         FROM site_visits v LEFT JOIN contents c ON v.content_id=c.id
         WHERE v.day BETWEEN $1 AND $2 AND (v.bot=$3 OR $3=-1) AND v.visited_at >= $5
         AND ($6='' OR v.visitor=$6) AND ($7='' OR v.channel=$7) AND v.region LIKE $8 ESCAPE '!'
-        AND ($9='%%' OR lower(v.path || ' ' || COALESCE(c.title,'') || ' ' || v.source || ' ' || v.browser || ' ' || v.platform || ' ' || v.device || ' ' || v.agent || ' ' ||
+        AND ($9='%%' OR lower(v.path || ' ' || COALESCE(c.title,'') || ' ' || v.source || ' ' || v.browser || ' ' || v.platform || ' ' || v.device || ' ' || v.keyword || ' ' || v.entry_source || ' ' || v.reason || ' ' || v.agent || ' ' ||
           CASE WHEN v.visited_at >= $4 THEN COALESCE(v.ip,'') ELSE '' END) LIKE lower($9) ESCAPE '!')
         ORDER BY v.id DESC LIMIT $10 OFFSET $11")
         .bind(&start).bind(&end).bind(bot).bind(ip_cutoff).bind(cutoff).bind(&f.visitor).bind(&f.channel).bind(pattern(&f.region)).bind(pattern(&f.q))
@@ -165,20 +174,22 @@ pub(super) async fn report(
     .fetch_one(db)
     .await?;
     let unique:(i64,i64,i64,i64)=sqlx::query_as("SELECT COUNT(DISTINCT visitor),COUNT(DISTINCT ip_key),COUNT(visitor),COUNT(ip_key) FROM site_visits
-        WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND visited_at>=$4")
+        WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND counted=1 AND visited_at>=$4")
         .bind(&start).bind(&end).bind(bot).bind(cutoff).fetch_one(db).await?;
     let trend:Vec<(String,i64,i64,i64,i64)>=sqlx::query_as("WITH totals AS (
         SELECT day,CASE WHEN $1=$2 THEN hour ELSE -1 END AS slot,CAST(SUM(pv) AS BIGINT) AS pv
         FROM traffic_hours WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) GROUP BY 1,2),
         detail AS (SELECT day,CASE WHEN $1=$2 THEN hour ELSE -1 END AS slot,COUNT(DISTINCT visitor) AS uv,COUNT(DISTINCT ip_key) AS ips
-        FROM site_visits WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND visited_at>=$4 GROUP BY 1,2)
+        FROM site_visits WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND counted=1 AND visited_at>=$4 GROUP BY 1,2)
         SELECT t.day,t.slot,t.pv,COALESCE(d.uv,0),COALESCE(d.ips,0) FROM totals t LEFT JOIN detail d ON d.day=t.day AND d.slot=t.slot ORDER BY 1,2")
         .bind(&start).bind(&end).bind(bot).bind(cutoff).fetch_all(db).await?;
     let ranks:Vec<(String,String,i64)>=sqlx::query_as("WITH visits AS (
-        SELECT channel,region,source,path FROM site_visits WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND visited_at>=$4),
+        SELECT channel,region,source,path,keyword,entry_source,session_key FROM site_visits WHERE day BETWEEN $1 AND $2 AND (bot=$3 OR $3=-1) AND counted=1 AND visited_at>=$4),
         grouped AS (SELECT 'channel' AS kind,channel AS label,COUNT(*) AS n FROM visits GROUP BY channel
         UNION ALL SELECT 'region',region,COUNT(*) FROM visits WHERE region<>'' GROUP BY region
         UNION ALL SELECT 'source',source,COUNT(*) FROM visits GROUP BY source
+        UNION ALL SELECT 'keyword',keyword,COUNT(*) FROM visits WHERE keyword<>'' GROUP BY keyword
+        UNION ALL SELECT 'entry',entry_source,COUNT(DISTINCT session_key) FROM visits WHERE entry_source<>'' GROUP BY entry_source
         UNION ALL SELECT 'path',path,COUNT(*) FROM visits GROUP BY path),
         ranked AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY kind ORDER BY n DESC,label) AS pos FROM grouped)
         SELECT kind,label,n FROM ranked WHERE pos<=10 ORDER BY kind,pos")
